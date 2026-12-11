@@ -23,12 +23,13 @@
 - [x] Implement graceful `SIGINT` / `SIGTERM` server and pool shutdown (`src/server.ts`)
 - [x] Verify live PostgreSQL connectivity (`seatflux_db` / `seatflux_test`), `GET /api/health` (`200`), typecheck, lint, build, tests, and coverage
 
-### Phase 2 — PostgreSQL Schema Design & Automated SQL Migrations (Next)
-- [ ] Create sequential SQL migrations (`001_create_users.sql` .. `004_create_indexes.sql`)
-- [ ] Implement advisory-locked SQL migration runner (`scripts/migrate.ts`) and migration tests
-- [ ] Implement repeatable demo seeding (`scripts/seed.ts`) and secure admin creation (`scripts/create-admin.ts`)
+### Phase 2 — PostgreSQL Schema Design & Automated SQL Migrations
+- [x] Create sequential SQL migrations (`001_create_users.sql` .. `004_create_indexes.sql`)
+- [x] Implement advisory-locked SQL migration runner (`src/database/migration-runner.ts`, `scripts/migrate.ts`) and migration tests
+- [x] Implement repeatable development seeding (`scripts/seed.ts`) and document database design (`docs/database-design.md`)
+- [ ] Secure admin account creation (`scripts/create-admin.ts` — planned with authentication in Phase 3)
 
-### Phase 3 — Backend Core Features via TDD (Red-Green-Refactor)
+### Phase 3 — Backend Core Features via TDD (Next)
 - [ ] Authentication (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, JWT + bcrypt + RBAC)
 - [ ] Event management (`POST/GET/PUT/DELETE /api/events`, unique `event_code`, safe deletion policy)
 - [ ] Event search & filters (`GET /api/events/search` by name, venue, category, date range, price range)
@@ -111,3 +112,48 @@
   - Database schema migrations, authentication, events, bookings, and frontend are not implemented yet.
 - **Next planned phase:**
   - **Phase 2:** PostgreSQL schema design (`users`, `events`, `bookings`, indexes) and automated advisory-locked SQL migrations.
+
+### 2026-12-11 — Phase 2: PostgreSQL Database Schema & Automated SQL Migrations
+- **Implementation completed:**
+  - Transactional migration runner (`backend/src/database/migration-runner.ts`) using a single `PoolClient`, PostgreSQL advisory lock (`748291034`), `schema_migrations` tracking with SHA-256 checksum verification, deterministic numeric-prefix sorting, and per-migration `BEGIN` / `COMMIT` / `ROLLBACK`.
+  - Migration CLI (`backend/scripts/migrate.ts`) and `npm run db:migrate` script (`backend/package.json`).
+  - Sequential raw SQL migrations:
+    - `001_create_users.sql` (`users` table, `gen_random_uuid()`, `USER`/`ADMIN` role check, `LOWER(email)` unique index).
+    - `002_create_events.sql` (`events` table, unique `event_code`, `NUMERIC(10, 2)` pricing, `total_seats` / `available_seats` checks).
+    - `003_create_bookings.sql` (`bookings` table, `ON DELETE RESTRICT` foreign keys, historical `unit_price`/`total_price`, `CONFIRMED`/`CANCELLED` status and `cancelled_at` invariant).
+    - `004_create_indexes.sql` (6 targeted B-tree/functional indexes on `events` and `bookings` without duplicating PK/unique indexes).
+  - Idempotent dev seed script (`backend/scripts/seed.ts` + `npm run db:seed`) inserting 7 representative events across all 6 categories (`ON CONFLICT (event_code) DO NOTHING`) with a `NODE_ENV=production` refusal guard.
+  - Database documentation (`docs/database-design.md`) with Mermaid ER diagram, constraints, indexes, and migration/seeding architecture.
+- **Genuine TDD checkpoints:**
+  - **Migration runner:** `69dfcfc` (RED: `tests/unit/migration-runner.test.ts` import failure) → `8ed2669` (GREEN: `src/database/migration-runner.ts`, 26/26 tests passing).
+  - **Users schema:** `86804f1` (RED: `tests/integration/users-schema.test.ts` failed without `migrations/`) → `7abb70c` (GREEN: `001_create_users.sql`, 31/31 tests passing).
+  - **Events schema:** `108d35c` (RED: `tests/integration/events-schema.test.ts` failed with `42P01`) → `c7181ce` (GREEN: `002_create_events.sql`, 39/39 tests passing).
+  - **Bookings schema:** `f4e0f08` (RED: `tests/integration/bookings-schema.test.ts` failed with `42P01`) → `51774f0` (GREEN: `003_create_bookings.sql`, 46/46 tests passing).
+  - **Database indexes:** `36805bb` (RED: `tests/integration/indexes.test.ts` failed on missing `pg_indexes` rows) → `9ca6fd2` (GREEN: `004_create_indexes.sql`, 49/49 tests passing).
+- **Database & CLI verification:**
+  - Verified `npm.cmd run db:migrate` applied `001`–`004` to `seatflux_db` and skipped all 4 on repeated runs (`Database is up to date. Skipped 4 already-applied migration(s).`).
+  - Verified `npm.cmd run db:seed` inserted 7 demo events on first run, skipped all 7 on second run, and exited `1` when `NODE_ENV=production`.
+  - Verified all schema tests run strictly against `seatflux_test` (`SELECT current_database()` guard).
+- **Actual verification & test results (2026-12-11):**
+  - `npm.cmd run typecheck`: **PASS** (exit `0`)
+  - `npm.cmd run lint`: **PASS** (exit `0`)
+  - `npm.cmd run build`: **PASS** (exit `0`)
+  - `npm.cmd test`: **10 passed files, 49 passed tests, 0 failed, 0 skipped** (`7.08s`):
+    - `tests/integration/bookings-schema.test.ts`: 7 passed
+    - `tests/integration/events-schema.test.ts`: 8 passed
+    - `tests/integration/users-schema.test.ts`: 5 passed
+    - `tests/integration/indexes.test.ts`: 3 passed
+    - `tests/integration/database.test.ts`: 3 passed
+    - `tests/integration/health.test.ts`: 4 passed
+    - `tests/integration/error.test.ts`: 6 passed
+    - `tests/unit/migration-runner.test.ts`: 5 passed
+    - `tests/unit/database-health.test.ts`: 5 passed
+    - `tests/unit/app.test.ts`: 3 passed
+  - `npm.cmd run test:coverage`: **10 passed files, 49 passed tests** (`7.66s`)
+    - **All files:** `84.24%` Stmts | `67.77%` Branch | `100%` Funcs | `84.24%` Lines
+    - `src/database/migration-runner.ts`: `91.96%` lines (`77.41%` branch, `100%` funcs)
+- **Known limitations & open items:**
+  - `scripts/migrate.ts` and `scripts/seed.ts` currently execute via `tsx` (`backend/tsconfig.json` compiles `src/**/*.ts`); compiling `scripts/` into `dist/` for `tsx`-free production containers can be added before deployment.
+  - Real concurrent advisory-lock contention between two simultaneous `runMigrations()` processes and API endpoints (`auth`, `events`, `bookings`, `create-admin.ts`) belong to Phase 3.
+- **Next planned phase:**
+  - **Phase 3:** Backend authentication, RBAC, event management, search, transactional ticket booking, concurrency protection, cancellation, and admin seat management.

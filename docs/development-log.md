@@ -12,16 +12,23 @@
 - [x] Inspect workspace, Git identity, and local tool versions
 - [x] Read complete original assessment PDF (`TDD Kata: Event Ticket Booking System`)
 - [x] Initialize fresh Git repository (`main`) and base configuration files
-- [ ] **Blocked / Pending User Verification:** Confirm local PostgreSQL (`psql`) or Docker (`docker`) availability for running `seatflux_db` and `seatflux_test`
+- [x] Verify local Docker Desktop + WSL 2 + `seatflux-postgres` (`postgres:16-alpine`) running with `seatflux_db` and `seatflux_test`
 
-### Phase 1 — Backend Foundation & Database
-- [ ] Set up `backend/` TypeScript, Express, Vitest, Supertest, ESLint, and Prettier
-- [ ] Implement PostgreSQL `pg` connection pool and health endpoint
+### Phase 1 — Backend Foundation, PostgreSQL Connectivity & Testing
+- [x] Set up `backend/` (`seatflux-api`) with TypeScript, Express, ESLint, Prettier, Vitest, and Supertest
+- [x] Implement centralized environment validation (`src/config/env.ts`) and `backend/.env.example`
+- [x] Implement PostgreSQL `pg` connection pool with test database isolation (`src/config/database.ts`)
+- [x] Implement database health check service, controller, route (`GET /api/health`), and integration tests via TDD
+- [x] Implement centralized `404` / error middleware (`not-found.middleware.ts`, `error.middleware.ts`) via TDD
+- [x] Implement graceful `SIGINT` / `SIGTERM` server and pool shutdown (`src/server.ts`)
+- [x] Verify live PostgreSQL connectivity (`seatflux_db` / `seatflux_test`), `GET /api/health` (`200`), typecheck, lint, build, tests, and coverage
+
+### Phase 2 — PostgreSQL Schema Design & Automated SQL Migrations (Next)
 - [ ] Create sequential SQL migrations (`001_create_users.sql` .. `004_create_indexes.sql`)
 - [ ] Implement advisory-locked SQL migration runner (`scripts/migrate.ts`) and migration tests
 - [ ] Implement repeatable demo seeding (`scripts/seed.ts`) and secure admin creation (`scripts/create-admin.ts`)
 
-### Phase 2 — Backend Core via TDD (Red-Green-Refactor)
+### Phase 3 — Backend Core Features via TDD (Red-Green-Refactor)
 - [ ] Authentication (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, JWT + bcrypt + RBAC)
 - [ ] Event management (`POST/GET/PUT/DELETE /api/events`, unique `event_code`, safe deletion policy)
 - [ ] Event search & filters (`GET /api/events/search` by name, venue, category, date range, price range)
@@ -30,15 +37,15 @@
 - [ ] Admin seat management (`POST /api/events/:id/add-seats`)
 - [ ] Security hardening (rate limiting, headers, CORS, Swagger/OpenAPI docs)
 
-### Phase 3 — Frontend SPA & Component Tests
-- [ ] Set up `frontend/` React, TypeScript, Vite, Tailwind CSS, React Router, Lucide icons, Vitest + RTL
+### Phase 4 — Frontend SPA & Component Tests
+- [ ] Set up `frontend/` (`seatflux-web`) React, TypeScript, Vite, Tailwind CSS, React Router, Lucide icons, Vitest + RTL
 - [ ] Implement SeatFlux design system (Deep Navy + Teal, custom ticket logo)
 - [ ] Build Landing, Register, Login, AuthContext, and Protected/Admin routes
 - [ ] Build Event Discovery Dashboard, Search/Filter bar, Event Details, Booking Dialog
 - [ ] Build My Bookings page (with cancellation confirmation) and Admin Dashboard (create/edit/delete/add-seats)
 - [ ] Write and verify React Testing Library tests
 
-### Phase 4 — E2E, CI/CD, Documentation & Final Submission
+### Phase 5 — E2E, CI/CD, Documentation & Final Submission
 - [ ] Write and run Playwright end-to-end tests
 - [ ] Configure GitHub Actions CI workflow (`.github/workflows/ci.yml`)
 - [ ] Generate real test & coverage reports (`reports/`)
@@ -51,13 +58,12 @@
 
 ## Log
 
-### 2026-12-11 — Initial Inspection & Repository Initialization
-- **Environment observed:**
+### 2026-12-11 — Phase 0: Initial Inspection & Repository Initialization
+- **Environment observed initially:**
   - OS: Windows
   - Node.js: `v22.16.0`
   - npm: `10.9.2` (`npm.cmd`; `npm.ps1` blocked by PowerShell execution policy)
-  - Git: `2.45.2.windows.1` (`Krishna Israni <krishnaisrani2132k@gmail.com>`)
-  - `psql` and `docker`: Not detected on `PATH` during sandboxed shell check.
+  - Git: `git version 2.45.2.windows.1` (`Krishna Israni <krishnaisrani2132k@gmail.com>`)
 - **PDF requirements verified:**
   - Auth: `POST /api/auth/register`, `POST /api/auth/login` (JWT).
   - Events (protected): `POST /api/events` (Admin), `GET /api/events`, `GET /api/events/search`, `PUT /api/events/:id` (Admin), `DELETE /api/events/:id` (Admin).
@@ -66,3 +72,42 @@
   - Process: TDD (Red-Green-Refactor), clean code, fresh repo, `Co-authored-by` trailers, `## My AI Usage` in `README.md`, original chat exports in `prompts/`, test report, screenshots.
 - **Decisions:**
   - Deferred `package.json` + `package-lock.json` creation to the backend/frontend setup steps so lockfiles are generated accurately alongside dependency installation.
+
+### 2026-12-11 — Phase 1: Backend Foundation, PostgreSQL Connectivity & Verification
+- **Implementation completed:**
+  - Package & tooling: `backend/package.json` (`seatflux-api`), `backend/package-lock.json`, `backend/tsconfig.json` (strict TS targeting `ES2022` CommonJS), `backend/eslint.config.js` (ESLint 9 flat config + `typescript-eslint` + Prettier compatibility), `backend/vitest.config.ts` (sequential file execution + V8 coverage), `backend/tests/setup.ts`.
+  - Core server & config: `backend/src/config/env.ts` (validated `NODE_ENV`, `PORT`, `DATABASE_URL`, `TEST_DATABASE_URL`, `PG_SSL`), `backend/src/config/database.ts` (`pg.Pool` with timeouts, idle error handler, `PG_SSL` verification, and strict `seatflux_test` isolation), `backend/src/app.ts`, `backend/src/server.ts` (graceful `SIGINT`/`SIGTERM` HTTP + pool shutdown).
+  - Health & error handling: `backend/src/services/database-health.service.ts`, `backend/src/controllers/health.controller.ts`, `backend/src/routes/health.routes.ts` (`GET /api/health`), `backend/src/middleware/not-found.middleware.ts`, `backend/src/middleware/error.middleware.ts`.
+- **Genuine TDD checkpoints:**
+  - **Database connectivity:** `6e443e8` (RED: `tests/unit/database-health.test.ts` failed on missing service) → `9fb4080` (GREEN: `database-health.service.ts`, 8/8 unit tests passed) → `6364055` (real PostgreSQL integration test `tests/integration/database.test.ts`).
+  - **Health endpoint:** `a577be1` (RED: `tests/integration/health.test.ts` failed with 404) → `4435151` + `667ed33` + `3b177f5` (GREEN: controller, route, and `app.ts` mounting, 12/12 passing).
+  - **Centralized error handling:** `21f5fee` (RED: `tests/integration/error.test.ts` failed on missing middleware) → `8538801` + `ae60a1b` + `9569ad7` (GREEN: `not-found.middleware.ts`, `error.middleware.ts`, and `app.ts` registration, 18/18 unit/HTTP tests passing).
+  - **Refactoring review:** Reviewed all Phase 1 files; confirmed no duplicate business logic, unused dependencies, connection leaks, or unsafe error exposure, so no artificial refactoring commit was created.
+- **Database & runtime verification:**
+  - Docker container `seatflux-postgres` (`postgres:16-alpine`, port `5432`) verified `Up (healthy)` via `docker compose ps` and `pg_isready`.
+  - Confirmed `seatflux_db` and `seatflux_test` exist and are owned by `seatflux`.
+  - Configured local `backend/.env` (gitignored) and verified DB isolation via `SELECT current_database()`: `NODE_ENV=development` → `seatflux_db`, `NODE_ENV=test` → `seatflux_test`.
+  - Verified live `GET /api/health` against `dist/server.js` + PostgreSQL returned HTTP `200` (`{"status":"ok","service":"seatflux-api","database":"connected"}`), followed by clean `SIGINT` shutdown (`SeatFlux API shut down cleanly.`).
+- **Actual verification & test results (2026-12-11):**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **PASS** (exit `0`)
+  - `npm.cmd run lint` (`eslint .`): **PASS** (exit `0`)
+  - `npm.cmd run build` (`tsc`): **PASS** (exit `0`)
+  - `npm.cmd test` (`vitest run`): **5 passed files, 21 passed tests, 0 failed, 0 skipped** (`3.85s`)
+    - `tests/integration/database.test.ts`: 3 passed
+    - `tests/integration/error.test.ts`: 6 passed
+    - `tests/unit/app.test.ts`: 3 passed
+    - `tests/integration/health.test.ts`: 4 passed
+    - `tests/unit/database-health.test.ts`: 5 passed
+  - `npm.cmd run test:coverage` (`vitest run --coverage`): **5 passed files, 21 passed tests** (`4.22s`)
+    - **All files:** `79.32%` Stmts | `62.06%` Branch | `94.11%` Funcs | `79.32%` Lines
+    - `src/app.ts`: `100%` | `src/routes/health.routes.ts`: `100%` | `src/services/database-health.service.ts`: `100%` | `src/middleware/not-found.middleware.ts`: `100%`
+    - `src/controllers/health.controller.ts`: `95%` lines (`75%` branch)
+    - `src/middleware/error.middleware.ts`: `94.11%` lines (`86.36%` branch)
+    - `src/config/database.ts`: `74.19%` lines (`46.15%` branch)
+    - `src/config/env.ts`: `57.97%` lines (`31.25%` branch)
+- **Known limitations & open items:**
+  - `npm install` reported `7 vulnerabilities (5 moderate, 2 critical)` in transitive dev-only packages (via ESLint/Vitest toolchain).
+  - Dedicated unit tests for `env.ts` edge cases and `error.middleware.ts` `res.headersSent` branch have not been written yet; `database.ts` `getClient()` will be exercised once transactional queries/migrations begin in Phase 2.
+  - Database schema migrations, authentication, events, bookings, and frontend are not implemented yet.
+- **Next planned phase:**
+  - **Phase 2:** PostgreSQL schema design (`users`, `events`, `bookings`, indexes) and automated advisory-locked SQL migrations.

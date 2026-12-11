@@ -1,4 +1,7 @@
 const VALID_NODE_ENVS = ['development', 'test', 'production'] as const;
+const PLACEHOLDER_JWT_SECRET = 'replace-with-a-long-random-secret-at-least-32-characters';
+const MIN_JWT_SECRET_LENGTH = 32;
+const JWT_EXPIRES_IN_PATTERN = /^[1-9]\d*(ms|s|m|h|d|w|y)?$/i;
 
 export type NodeEnv = (typeof VALID_NODE_ENVS)[number];
 
@@ -8,6 +11,15 @@ export interface EnvConfig {
   databaseUrl?: string;
   testDatabaseUrl?: string;
   pgSsl: boolean;
+  jwtSecret?: string;
+  jwtExpiresIn: string;
+  bcryptSaltRounds: number;
+}
+
+export interface AuthConfig {
+  jwtSecret: string;
+  jwtExpiresIn: string;
+  bcryptSaltRounds: number;
 }
 
 function parseNodeEnv(rawValue: string | undefined): NodeEnv {
@@ -65,13 +77,71 @@ function parseDatabaseUrl(rawValue: string | undefined, varName: string): string
   }
 }
 
+function parseJwtSecret(rawValue: string | undefined): string | undefined {
+  if (rawValue === undefined) {
+    return undefined;
+  }
+
+  const trimmed = rawValue.trim();
+  if (trimmed.length < MIN_JWT_SECRET_LENGTH || trimmed === PLACEHOLDER_JWT_SECRET) {
+    throw new Error(
+      `Invalid JWT_SECRET configuration. Expected a non-placeholder secret of at least ${MIN_JWT_SECRET_LENGTH} characters.`,
+    );
+  }
+
+  return trimmed;
+}
+
+function parseJwtExpiresIn(rawValue: string | undefined): string {
+  if (rawValue === undefined) {
+    return '1h';
+  }
+
+  const trimmed = rawValue.trim();
+  if (!JWT_EXPIRES_IN_PATTERN.test(trimmed)) {
+    throw new Error(
+      'Invalid JWT_EXPIRES_IN configuration. Expected a positive duration such as 15m, 1h, or 7d.',
+    );
+  }
+
+  return trimmed;
+}
+
+function parseBcryptSaltRounds(rawValue: string | undefined, nodeEnv: NodeEnv): number {
+  if (rawValue === undefined) {
+    return 12;
+  }
+
+  const trimmed = rawValue.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error('Invalid BCRYPT_SALT_ROUNDS configuration. Expected an integer.');
+  }
+
+  const rounds = Number(trimmed);
+  const minRounds = nodeEnv === 'production' ? 10 : 4;
+  const maxRounds = 15;
+
+  if (!Number.isInteger(rounds) || rounds < minRounds || rounds > maxRounds) {
+    throw new Error(
+      `Invalid BCRYPT_SALT_ROUNDS configuration. Expected an integer between ${minRounds} and ${maxRounds}.`,
+    );
+  }
+
+  return rounds;
+}
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): EnvConfig {
+  const nodeEnv = parseNodeEnv(source.NODE_ENV);
+
   return {
-    nodeEnv: parseNodeEnv(source.NODE_ENV),
+    nodeEnv,
     port: parsePort(source.PORT),
     databaseUrl: parseDatabaseUrl(source.DATABASE_URL, 'DATABASE_URL'),
     testDatabaseUrl: parseDatabaseUrl(source.TEST_DATABASE_URL, 'TEST_DATABASE_URL'),
     pgSsl: source.PG_SSL?.trim().toLowerCase() === 'true',
+    jwtSecret: parseJwtSecret(source.JWT_SECRET),
+    jwtExpiresIn: parseJwtExpiresIn(source.JWT_EXPIRES_IN),
+    bcryptSaltRounds: parseBcryptSaltRounds(source.BCRYPT_SALT_ROUNDS, nodeEnv),
   };
 }
 
@@ -88,6 +158,18 @@ export function getActiveDatabaseUrl(config: EnvConfig = env): string {
   }
 
   return config.databaseUrl;
+}
+
+export function getAuthConfig(config: EnvConfig = env): AuthConfig {
+  if (!config.jwtSecret) {
+    throw new Error('JWT_SECRET must be configured before using authentication.');
+  }
+
+  return {
+    jwtSecret: config.jwtSecret,
+    jwtExpiresIn: config.jwtExpiresIn,
+    bcryptSaltRounds: config.bcryptSaltRounds,
+  };
 }
 
 export const env: EnvConfig = loadEnv();

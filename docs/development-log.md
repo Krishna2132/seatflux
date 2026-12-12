@@ -27,10 +27,17 @@
 - [x] Create sequential SQL migrations (`001_create_users.sql` .. `004_create_indexes.sql`)
 - [x] Implement advisory-locked SQL migration runner (`src/database/migration-runner.ts`, `scripts/migrate.ts`) and migration tests
 - [x] Implement repeatable development seeding (`scripts/seed.ts`) and document database design (`docs/database-design.md`)
-- [ ] Secure admin account creation (`scripts/create-admin.ts` — planned with authentication in Phase 3)
+- [x] Secure admin account creation (`scripts/create-admin.ts` + `npm run db:create-admin` — completed in Phase 3)
 
-### Phase 3 — Backend Core Features via TDD (Next)
-- [ ] Authentication (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, JWT + bcrypt + RBAC)
+### Phase 3 — Backend Authentication & Authorization (TDD)
+- [x] Validate auth configuration (`JWT_SECRET`, `JWT_EXPIRES_IN`, `BCRYPT_SALT_ROUNDS`) and isolate test auth settings (`tests/setup.ts`)
+- [x] Implement password hashing (`utils/password.ts`), JWT signing/verification (`utils/jwt.ts`), and Zod request validation (`validators/auth.validator.ts`)
+- [x] Implement PostgreSQL `user.repository.ts`, `auth.service.ts`, `auth.controller.ts`, and `auth.routes.ts` (`POST /api/auth/register`, `POST /api/auth/login`)
+- [x] Implement reusable `authenticate` and `requireRole` RBAC middleware (`express.d.ts`, `auth.middleware.ts`, `authorization.middleware.ts`)
+- [x] Implement controlled admin provisioning (`admin.service.ts`, `scripts/create-admin.ts`, `docs/authentication-design.md`)
+- [ ] Security hardening follow-ups (auth endpoint rate limiting, CORS, security headers) & optional `GET /api/auth/me`
+
+### Phase 4 — Event Management, Search, Bookings & Hardening (Next)
 - [ ] Event management (`POST/GET/PUT/DELETE /api/events`, unique `event_code`, safe deletion policy)
 - [ ] Event search & filters (`GET /api/events/search` by name, venue, category, date range, price range)
 - [ ] Ticket booking & concurrency (`POST /api/events/:id/book`, atomic seat reduction, transaction rollback, race-condition tests)
@@ -38,7 +45,7 @@
 - [ ] Admin seat management (`POST /api/events/:id/add-seats`)
 - [ ] Security hardening (rate limiting, headers, CORS, Swagger/OpenAPI docs)
 
-### Phase 4 — Frontend SPA & Component Tests
+### Phase 5 — Frontend SPA & Component Tests
 - [ ] Set up `frontend/` (`seatflux-web`) React, TypeScript, Vite, Tailwind CSS, React Router, Lucide icons, Vitest + RTL
 - [ ] Implement SeatFlux design system (Deep Navy + Teal, custom ticket logo)
 - [ ] Build Landing, Register, Login, AuthContext, and Protected/Admin routes
@@ -157,3 +164,40 @@
   - Real concurrent advisory-lock contention between two simultaneous `runMigrations()` processes and API endpoints (`auth`, `events`, `bookings`, `create-admin.ts`) belong to Phase 3.
 - **Next planned phase:**
   - **Phase 3:** Backend authentication, RBAC, event management, search, transactional ticket booking, concurrency protection, cancellation, and admin seat management.
+
+### 2026-12-12 — Phase 3: Authentication & Authorization
+- **Implementation completed:**
+  - Auth dependencies (`bcrypt`, `jsonwebtoken`, `zod`, `@types/bcrypt`, `@types/jsonwebtoken`), updated `backend/.env.example` (`JWT_EXPIRES_IN=1h`, `BCRYPT_SALT_ROUNDS=12`), extended `src/config/env.ts` (`getAuthConfig`), and isolated test-only auth config in `tests/setup.ts`.
+  - Auth core: `src/types/auth.types.ts`, `src/types/express.d.ts`, `src/utils/password.ts` (8-char / 72-UTF-8-byte bcrypt hashing & verification), `src/utils/jwt.ts` (`HS256` pinned signing & verification), `src/validators/auth.validator.ts` (Zod `.strict()` rejecting client `role`/`password_hash`).
+  - Persistence & services: `src/repositories/user.repository.ts` (`createUser` hardcoded `'USER'`, `createAdminUser`, `findUserByEmail`, `findUserById`, `23505` → `409`), `src/services/auth.service.ts` (anti-enumeration `401`, sanitized `PublicUser`), `src/services/admin.service.ts` (`provisionAdmin` blocking regular-user auto-promotion).
+  - HTTP & RBAC middleware: `src/middleware/auth.middleware.ts` (`authenticate` verifying JWT + live DB user/role), `src/middleware/authorization.middleware.ts` (`requireRole`), `src/controllers/auth.controller.ts`, `src/routes/auth.routes.ts`, mounted under `/api/auth` in `src/app.ts`.
+  - Operator CLI & docs: `backend/scripts/create-admin.ts` + `npm run db:create-admin`, plus `docs/authentication-design.md`.
+- **Genuine TDD checkpoints:**
+  - **Auth env validation:** `d91bc9f` (RED) → `291fbba` (GREEN) + `38a365e` (`tests/setup.ts`).
+  - **Password utility:** `b9b23b6` (RED) → `6f01a24` (GREEN).
+  - **JWT utility:** `539a9d8` (RED) → `772c83c` (GREEN).
+  - **Request validation:** `b54bdbd` (RED) → `b24cba9` (GREEN).
+  - **User repository:** `f9ed705` (RED) → `4566ebe` (GREEN).
+  - **Auth service:** `06e861f` (RED) → `88e17b7` (GREEN).
+  - **Auth middleware:** `0ac2b9a` (RED) → `e8ee441` (GREEN).
+  - **Authorization middleware:** `c9c3c32` (RED) → `8c227e5` (GREEN).
+  - **Auth API endpoints:** `16d4c64` (RED) → `06825f2` + `1c7b5f4` + `949c77f` (GREEN).
+  - **Admin provisioning:** `c4dcc1e` (RED) → `484db4f` (GREEN).
+- **Live HTTP & CLI verification (against `seatflux_test`):**
+  - `npm.cmd run db:create-admin` created an `ADMIN` account (`exit 0`, zero password output) and rejected duplicate emails (`exit 1`) and CLI arguments (`exit 1`).
+  - Live `dist/server.js` HTTP checks: `POST /api/auth/register` returned `201` (`role: 'USER'`, no `password_hash`); `POST /api/auth/login` returned `200` with a verified `HS256` JWT for both `USER` and `ADMIN`; `SIGINT` shut down HTTP + PostgreSQL pool cleanly.
+- **Actual verification & test results (2026-12-12):**
+  - `npm.cmd run typecheck`: **PASS** (exit `0`)
+  - `npm.cmd run lint`: **PASS** (exit `0`)
+  - `npm.cmd run build`: **PASS** (exit `0`)
+  - `npm.cmd test`: **20 passed files, 113 passed tests, 0 failed, 0 skipped** (`16.39s`)
+  - `npm.cmd run test:coverage`: **20 passed files, 113 passed tests** (`17.56s`)
+    - **All files:** `92.74%` Stmts | `86.25%` Branch | `100%` Funcs | `92.74%` Lines
+    - `src/validators/auth.validator.ts`: `100%` lines | `src/utils/password.ts`: `100%` lines | `src/controllers/auth.controller.ts`: `100%` lines | `src/routes/auth.routes.ts`: `100%` lines | `src/middleware/auth.middleware.ts`: `100%` lines | `src/middleware/authorization.middleware.ts`: `100%` lines
+    - `src/services/auth.service.ts`: `97.22%` lines | `src/utils/jwt.ts`: `96.36%` lines | `src/repositories/user.repository.ts`: `95.83%` lines | `src/services/admin.service.ts`: `94.73%` lines
+- **Known limitations & security follow-ups:**
+  - Rate limiting on `/api/auth/register` and `/api/auth/login`, CORS allowlist, and security HTTP headers are pending before production deployment.
+  - Local gitignored `backend/.env` still holds the `.env.example` `JWT_SECRET` placeholder and must be replaced with a random 32+ character secret before running the local dev server or `db:create-admin` in `development`.
+  - `npm install` reported `12 vulnerabilities (6 moderate, 3 high, 3 critical)` in transitive install/dev packages (`bcrypt` node-pre-gyp helpers and lint/test tooling).
+- **Next planned phase:**
+  - **Phase 4:** Event Management and Search (reusing `authenticate` and `requireRole('ADMIN')`).

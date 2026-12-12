@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  validateBookingId,
+  validateCancelBookingPayload,
   validateCreateBookingInput,
   validateEventId,
 } from '../../src/validators/booking.validator';
@@ -78,6 +80,50 @@ describe('booking request validation', () => {
       ]) {
         expect(() => validateCreateBookingInput(unsafePayload)).toThrow();
         expect(getErrorStatusCode(() => validateCreateBookingInput(unsafePayload))).toBe(400);
+      }
+    });
+  });
+
+  describe('validateBookingId', () => {
+    it('accepts a valid booking UUID and trims surrounding whitespace', () => {
+      expect(validateBookingId('  550e8400-e29b-41d4-a716-446655440099  ')).toBe(
+        '550e8400-e29b-41d4-a716-446655440099',
+      );
+    });
+
+    it('rejects empty, malformed, or non-string booking UUIDs with HTTP 400', () => {
+      for (const badId of ['', '   ', 'not-a-uuid', '12345', null, undefined, 99]) {
+        expect(() => validateBookingId(badId)).toThrow();
+        expect(getErrorStatusCode(() => validateBookingId(badId))).toBe(400);
+      }
+    });
+  });
+
+  describe('validateCancelBookingPayload', () => {
+    it('accepts omitted body (undefined) or an empty JSON object', () => {
+      expect(() => validateCancelBookingPayload(undefined)).not.toThrow();
+      expect(() => validateCancelBookingPayload({})).not.toThrow();
+    });
+
+    it('rejects unexpected body fields and non-object payloads with HTTP 400', () => {
+      for (const disallowedPayload of [
+        null,
+        'cancel',
+        123,
+        true,
+        ['tickets'],
+        { userId: '550e8400-e29b-41d4-a716-446655440001' },
+        { status: 'CANCELLED' },
+        { tickets: 2 },
+        { cancelledAt: '2027-01-01T00:00:00Z' },
+        { eventId: '550e8400-e29b-41d4-a716-446655440002' },
+        { unitPrice: '0.00' },
+        { totalPrice: '0.00' },
+        { seats: 2 },
+        { unexpected: true },
+      ]) {
+        expect(() => validateCancelBookingPayload(disallowedPayload)).toThrow();
+        expect(getErrorStatusCode(() => validateCancelBookingPayload(disallowedPayload))).toBe(400);
       }
     });
   });

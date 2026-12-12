@@ -1,12 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  cancelBooking as cancelBookingRepo,
   createBooking as createBookingRepo,
   findBookingsByUserId as findBookingsByUserIdRepo,
 } from '../../src/repositories/booking.repository';
-import { bookEventTickets, getUserBookings } from '../../src/services/booking.service';
+import {
+  bookEventTickets,
+  cancelBooking,
+  getUserBookings,
+} from '../../src/services/booking.service';
 import { BookingHistoryRecord, BookingRecord } from '../../src/types/booking.types';
 
 vi.mock('../../src/repositories/booking.repository', () => ({
+  cancelBooking: vi.fn(),
   createBooking: vi.fn(),
   findBookingsByUserId: vi.fn(),
 }));
@@ -189,6 +195,80 @@ describe('booking service', () => {
 
       vi.mocked(findBookingsByUserIdRepo).mockRejectedValueOnce(new Error('raw pg crash'));
       await expect(getUserBookings(USER_ID)).rejects.toThrow('Unable to retrieve booking history');
+    });
+  });
+
+  describe('cancelBooking', () => {
+    it('forwards authenticated userId and bookingId to repository and maps CancelledBooking DTO', async () => {
+      const cancelledRecord = buildBookingRecord({
+        status: 'CANCELLED',
+        cancelled_at: new Date('2027-01-11T15:30:00.000Z'),
+        updated_at: new Date('2027-01-11T15:30:00.000Z'),
+      });
+      vi.mocked(cancelBookingRepo).mockResolvedValueOnce({
+        booking: cancelledRecord,
+        remainingSeats: 100,
+      });
+
+      const result = await cancelBooking(USER_ID, BOOKING_ID);
+
+      expect(cancelBookingRepo).toHaveBeenCalledWith({
+        bookingId: BOOKING_ID,
+        userId: USER_ID,
+      });
+      expect(result).toEqual({
+        id: BOOKING_ID,
+        eventId: EVENT_ID,
+        tickets: 2,
+        unitPrice: '499.99',
+        totalPrice: '999.98',
+        status: 'CANCELLED',
+        bookedAt: '2027-01-10T10:00:00.000Z',
+        cancelledAt: '2027-01-11T15:30:00.000Z',
+      });
+    });
+
+    it('rejects invalid booking identifiers with HTTP 400 before calling repository', async () => {
+      await expect(cancelBooking(USER_ID, '')).rejects.toMatchObject({ statusCode: 400 });
+      await expect(cancelBooking(USER_ID, 'not-a-uuid')).rejects.toMatchObject({
+        statusCode: 400,
+      });
+
+      expect(cancelBookingRepo).not.toHaveBeenCalled();
+    });
+
+    it('propagates 403 ownership, 404 missing, and 409 duplicate/started errors and masks unexpected errors', async () => {
+      vi.mocked(cancelBookingRepo).mockRejectedValueOnce(
+        Object.assign(new Error('You are not authorized to cancel this booking'), {
+          statusCode: 403,
+        }),
+      );
+      await expect(cancelBooking(USER_ID, BOOKING_ID)).rejects.toMatchObject({ statusCode: 403 });
+
+      vi.mocked(cancelBookingRepo).mockRejectedValueOnce(
+        Object.assign(new Error('Booking not found'), { statusCode: 404 }),
+      );
+      await expect(cancelBooking(USER_ID, BOOKING_ID)).rejects.toMatchObject({ statusCode: 404 });
+
+      vi.mocked(cancelBookingRepo).mockRejectedValueOnce(
+        Object.assign(new Error('Booking has already been cancelled'), { statusCode: 409 }),
+      );
+      await expect(cancelBooking(USER_ID, BOOKING_ID)).rejects.toMatchObject({ statusCode: 409 });
+
+      vi.mocked(cancelBookingRepo).mockRejectedValueOnce(
+        Object.assign(
+          new Error('Cannot cancel booking because the event has already started or passed'),
+          { statusCode: 409 },
+        ),
+      );
+      await expect(cancelBooking(USER_ID, BOOKING_ID)).rejects.toMatchObject({ statusCode: 409 });
+
+      vi.mocked(cancelBookingRepo).mockRejectedValueOnce(
+        new Error('postgresql://secret@localhost:5432/seatflux_db lock timeout'),
+      );
+      await expect(cancelBooking(USER_ID, BOOKING_ID)).rejects.toThrow(
+        'Unable to cancel booking',
+      );
     });
   });
 });

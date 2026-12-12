@@ -31,6 +31,11 @@ export interface PublicBooking {
   bookedAt: string;
 }
 
+export interface CancelledBooking extends PublicBooking {
+  status: 'CANCELLED';
+  cancelledAt: string;
+}
+
 export interface BookingEventSummary {
   id: EventId;
   eventCode: string;

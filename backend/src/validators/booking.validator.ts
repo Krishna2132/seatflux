@@ -1,8 +1,22 @@
 import { z } from 'zod';
-import { CreateBookingInput } from '../types/booking.types';
+import { BookingId, CreateBookingInput } from '../types/booking.types';
 export { validateEventId } from './event.validator';
 
 const MAX_POSTGRES_INTEGER = 2_147_483_647;
+
+function parseWithBadRequest<T>(
+  schema: z.ZodType<T>,
+  payload: unknown,
+  fallbackMessage: string,
+): T {
+  const result = schema.safeParse(payload);
+  if (!result.success) {
+    const message = result.error.issues[0]?.message ?? fallbackMessage;
+    throw Object.assign(new Error(message), { statusCode: 400 });
+  }
+
+  return result.data;
+}
 
 export const createBookingSchema = z
   .object({
@@ -17,12 +31,32 @@ export const createBookingSchema = z
   })
   .strict();
 
+export const bookingIdSchema = z
+  .string({
+    required_error: 'Booking ID is required',
+    invalid_type_error: 'Booking ID must be a string',
+  })
+  .trim()
+  .uuid('Invalid booking ID');
+
+export const cancelBookingBodySchema = z.object({}).strict();
+
 export function validateCreateBookingInput(payload: unknown): CreateBookingInput {
-  const result = createBookingSchema.safeParse(payload);
-  if (!result.success) {
-    const message = result.error.issues[0]?.message ?? 'Invalid booking request payload';
-    throw Object.assign(new Error(message), { statusCode: 400 });
+  return parseWithBadRequest(createBookingSchema, payload, 'Invalid booking request payload');
+}
+
+export function validateBookingId(id: unknown): BookingId {
+  return parseWithBadRequest(bookingIdSchema, id, 'Invalid booking ID');
+}
+
+export function validateCancelBookingPayload(payload: unknown): void {
+  if (payload === undefined) {
+    return;
   }
 
-  return result.data;
+  parseWithBadRequest(
+    cancelBookingBodySchema,
+    payload,
+    'Booking cancellation does not accept request parameters',
+  );
 }

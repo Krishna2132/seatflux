@@ -37,9 +37,9 @@
 - [x] Implement controlled admin provisioning (`admin.service.ts`, `scripts/create-admin.ts`, `docs/authentication-design.md`)
 - [ ] Security hardening follow-ups (auth endpoint rate limiting, CORS, security headers) & optional `GET /api/auth/me`
 
-### Phase 4 — Event Management, Search, Bookings & Hardening (Next)
-- [ ] Event management (`POST/GET/PUT/DELETE /api/events`, unique `event_code`, safe deletion policy)
-- [ ] Event search & filters (`GET /api/events/search` by name, venue, category, date range, price range)
+### Phase 4 — Event Management, Search, Bookings & Hardening
+- [x] Event management (`POST/GET/PUT/DELETE /api/events`, unique `event_code`, safe deletion policy)
+- [x] Event search & filters (`GET /api/events/search` by name, venue, category, date range, price range)
 - [ ] Ticket booking & concurrency (`POST /api/events/:id/book`, atomic seat reduction, transaction rollback, race-condition tests)
 - [ ] Booking history & cancellation (`GET /api/bookings/me`, `POST /api/bookings/:id/cancel`, concurrent cancellation safety)
 - [ ] Admin seat management (`POST /api/events/:id/add-seats`)
@@ -201,3 +201,33 @@
   - `npm install` reported `12 vulnerabilities (6 moderate, 3 high, 3 critical)` in transitive install/dev packages (`bcrypt` node-pre-gyp helpers and lint/test tooling).
 - **Next planned phase:**
   - **Phase 4:** Event Management and Search (reusing `authenticate` and `requireRole('ADMIN')`).
+
+### 2026-12-12 — Phase 4: Event Management & Search
+- **Implementation completed:**
+  - Types & validation: `backend/src/types/event.types.ts` (`EventId`, `EventRecord`, `PublicEvent`, `CreateEventInput`, `UpdateEventInput`, `EventSearchFilters`), `backend/src/validators/event.validator.ts` (Zod `.strict()` schemas enforcing uppercase `eventCode` normalization, explicit-timezone ISO 8601 dates with UTC calendar checks, `NUMERIC(10, 2)` fixed-point price normalization + `BigInt` range checks, query parameter integrity, and seat-inventory update restrictions).
+  - Persistence & business logic: `backend/src/repositories/event.repository.ts` (parameterized queries, `event_date > NOW()` chronological upcoming listing including sold-out events, literal `\`/`%`/`_` escaping for `ILIKE` filters, `LOWER(category)` filtering, metadata-only `UPDATE`, `23505`/`23503` → `409`), `backend/src/services/event.service.ts` (`PublicEvent` mapping, defensive `sanitizeUpdateInput`, `404`/`409` propagation, generic error wrapping).
+  - HTTP routing & docs: `backend/src/controllers/event.controller.ts`, `backend/src/routes/event.routes.ts` (`authenticate` across all routes + `requireRole('ADMIN')` on `POST`/`PUT`/`DELETE`), mounted at `/api/events` in `backend/src/app.ts`, and `docs/event-management-design.md`.
+- **Genuine TDD checkpoints:**
+  - **Types:** `becd672` (`src/types/event.types.ts`).
+  - **Validation:** `fb39615` (RED: `tests/unit/event-validation.test.ts` import failure) → `f0d7996` (GREEN: `src/validators/event.validator.ts`, 14/14 passing).
+  - **Repository:** `d22de67` (RED: `tests/integration/event.repository.test.ts` import failure) → `280dc37` (GREEN: `src/repositories/event.repository.ts`, 6/6 PostgreSQL tests passing).
+  - **Service:** `45beea1` (RED: `tests/unit/event.service.test.ts` import failure) → `5999ed7` (GREEN: `src/services/event.service.ts`, 9/9 passing).
+  - **Event API endpoints:** `334cd7a` (RED: `tests/integration/events.test.ts` failed with HTTP `404` across all 8 endpoint suites) → `127056f` + `47a86d9` + `36a37b2` (GREEN: controller, router, and `app.ts` mount, 8/8 passing).
+  - **Concurrency & integrity verification:** `8681458` (`tests/integration/event-integrity.test.ts`, 4/4 passing covering concurrent duplicate `eventCode` `POST`/`PUT` races, booking price snapshot & inventory immutability, and transactional `ON DELETE RESTRICT` conflict handling).
+  - **Documentation:** `2731753` (`docs/event-management-design.md`).
+- **Live HTTP verification (local `dist/server.js` against `seatflux_test` with disposable local fixtures):**
+  - Confirmed `GET /api/health` (`200`), admin login (`200`), admin `POST /api/events` (`201`), user registration/login (`201`/`200`), `GET /api/events` (`200`), all five individual and combined `GET /api/events/search` filters (`200`), regular user `403` blocks on `POST`/`PUT`/`DELETE`, admin `PUT /api/events/:id` (`200`), duplicate `eventCode` rejection (`409`), admin `DELETE /api/events/:id` (`204`), post-delete exclusion (`200`), and clean fixture removal + `SIGINT` shutdown.
+- **Actual verification & test results (2026-12-12):**
+  - `npm.cmd run typecheck`: **PASS** (exit `0`)
+  - `npm.cmd run lint`: **PASS** (exit `0`)
+  - `npm.cmd run build`: **PASS** (exit `0`)
+  - `npm.cmd test`: **25 passed files, 154 passed tests, 0 failed, 0 skipped** (`21.39s`)
+  - `npm.cmd run test:coverage`: **25 passed files, 154 passed tests** (`23.10s`)
+    - **All files:** `93.87%` Stmts | `87.41%` Branch | `100%` Funcs | `93.87%` Lines
+    - `src/app.ts`: `100%` | `src/routes/event.routes.ts`: `100%` | `src/validators/event.validator.ts`: `99.21%` lines (`95.52%` branch) | `src/controllers/event.controller.ts`: `97.01%` lines (`93.33%` branch) | `src/services/event.service.ts`: `91.73%` lines (`85.71%` branch) | `src/repositories/event.repository.ts`: `91.06%` lines (`80.76%` branch)
+- **Known limitations & next steps:**
+  - `GET /api/events` and `GET /api/events/search` currently return all matching upcoming rows without pagination (`limit`/`offset`).
+  - Search date filters require explicit-timezone ISO 8601 timestamps (`Z` or `±HH:MM`); date-only `YYYY-MM-DD` strings are rejected to prevent timezone ambiguity.
+  - Rate limiting, CORS allowlist, security headers, ticket booking (`POST /api/events/:id/book`), booking history (`GET /api/bookings/me`), cancellation (`POST /api/bookings/:id/cancel`), and admin seat addition (`POST /api/events/:id/add-seats`) remain for upcoming phases.
+- **Next planned phase:**
+  - **Phase 5:** Ticket Booking, Concurrency Control, Booking History & Cancellation.

@@ -40,8 +40,8 @@
 ### Phase 4 — Event Management, Search, Bookings & Hardening
 - [x] Event management (`POST/GET/PUT/DELETE /api/events`, unique `event_code`, safe deletion policy)
 - [x] Event search & filters (`GET /api/events/search` by name, venue, category, date range, price range)
-- [ ] Ticket booking & concurrency (`POST /api/events/:id/book`, atomic seat reduction, transaction rollback, race-condition tests)
-- [ ] Booking history & cancellation (`GET /api/bookings/me`, `POST /api/bookings/:id/cancel`, concurrent cancellation safety)
+- [x] Ticket booking & concurrency (`POST /api/events/:id/book`, atomic seat reduction, transaction rollback, race-condition tests)
+- [ ] Booking history & cancellation (`GET /api/bookings/me` implemented; `POST /api/bookings/:id/cancel` and concurrent cancellation safety pending Phase 6)
 - [ ] Admin seat management (`POST /api/events/:id/add-seats`)
 - [ ] Security hardening (rate limiting, headers, CORS, Swagger/OpenAPI docs)
 
@@ -231,3 +231,32 @@
   - Rate limiting, CORS allowlist, security headers, ticket booking (`POST /api/events/:id/book`), booking history (`GET /api/bookings/me`), cancellation (`POST /api/bookings/:id/cancel`), and admin seat addition (`POST /api/events/:id/add-seats`) remain for upcoming phases.
 - **Next planned phase:**
   - **Phase 5:** Ticket Booking, Concurrency Control, Booking History & Cancellation.
+
+### 2026-12-13 — Phase 5: Ticket Booking & Concurrency Management
+- **Implementation completed:**
+  - Types & validation: `backend/src/types/booking.types.ts` (`BookingId`, `BookingStatus`, `BookingRecord`, `BookingHistoryRecord`, `CreateBookingInput`, `PublicBooking`, `BookingEventSummary`, `BookingHistoryItem`, `BookingTransactionResult`), `backend/src/validators/booking.validator.ts` (Zod `.strict()` ticket integer validation `1..2147483647` + shared `validateEventId`).
+  - Persistence & business logic: `backend/src/repositories/booking.repository.ts` (single-client `BEGIN`/`SELECT ... FOR UPDATE`/`clock_timestamp()` eligibility checks/conditional `UPDATE events`/`($4::numeric(10, 2) * $3::integer)` calculation/`COMMIT`/`ROLLBACK`, `22003` overflow mapping, user-scoped `findBookingsByUserId`), `backend/src/services/booking.service.ts` (`bookEventTickets`, `getUserBookings`, `PublicBooking` / `BookingHistoryItem` DTO mappers, sanitized error handling).
+  - HTTP routing & documentation: `backend/src/controllers/booking.controller.ts` (`bookEvent`, `getMyBookings` deriving `userId` exclusively from `req.user.id`), `backend/src/routes/event.routes.ts` (`POST /:id/book`), `backend/src/routes/booking.routes.ts` (`GET /me`), mounted at `/api/bookings` in `backend/src/app.ts`, and `docs/booking-design.md` (with Mermaid concurrent booking sequence diagram).
+- **Genuine TDD & concurrency checkpoints:**
+  - **Types:** `e500d0e` (`src/types/booking.types.ts`).
+  - **Validation:** `70d5d9d` (RED: `tests/unit/booking-validation.test.ts` import failure) → `53c0e86` (GREEN: `src/validators/booking.validator.ts`, 7/7 passing).
+  - **Transactional Repository:** `a0b132b` (RED: `tests/integration/booking.repository.test.ts` import failure) → `918597c` (GREEN: `src/repositories/booking.repository.ts`, 5/5 PostgreSQL tests passing).
+  - **Service:** `5efb27d` (RED: `tests/unit/booking.service.test.ts` import failure) → `04517b9` (GREEN: `src/services/booking.service.ts`, 6/6 passing).
+  - **Booking API endpoints:** `3bcdab2` (RED: `tests/integration/bookings.test.ts` failed 5/6 with HTTP `404` on unmounted endpoints) → `5376664` + `74f600c` (`4/6` passing after `POST /:id/book` mount) → `4edc1f3` + `83e340b` (GREEN: `6/6` passing after `/api/bookings` mount).
+  - **Mandatory Concurrency Scenarios (A–G):** `57abab0` (`tests/integration/booking-concurrency.test.ts`, 7/7 passing against `seatflux_test`).
+  - **Documentation:** `21f7af2` (`docs/booking-design.md`).
+- **Live HTTP verification (local `dist/server.js` against `seatflux_test` with disposable fixtures cleaned afterward):**
+  - Verified user registration (`201`) and login (`200`) for regular users and admin, admin event creation (`201`), upcoming event listing (`200`), ticket booking (`201` with `'499.99'` unit and `'999.98'` total), inventory decrement (`5 → 3`), insufficient-seat rejection (`409`), past-event rejection (`409`), user-specific history isolation and historical price preservation after admin price update (`PUT /api/events/:id` → `200`, history retained `'499.99'`/`'999.98'`), and concurrent booking competition (`[201, 409]`, remaining seats `1`).
+- **Actual verification & test results (2026-12-13):**
+  - `npm.cmd run typecheck`: **PASS** (exit `0`)
+  - `npm.cmd run lint`: **PASS** (exit `0`)
+  - `npm.cmd run build`: **PASS** (exit `0`)
+  - `npm.cmd run test:coverage` (including all unit, integration, and Scenarios A–G concurrency tests): **30 passed files, 185 passed tests, 0 failed, 0 skipped** (`29.47s`)
+    - **All files:** `93.82%` Stmts | `86.98%` Branch | `100%` Funcs | `93.82%` Lines
+    - `src/app.ts`: `100%` | `src/routes/booking.routes.ts`: `100%` | `src/routes/event.routes.ts`: `100%`
+    - `src/validators/booking.validator.ts`: `100%` lines (`75%` branch) | `src/services/booking.service.ts`: `96.96%` lines (`95%` branch)
+    - `src/repositories/booking.repository.ts`: `90.52%` lines (`81.81%` branch) | `src/controllers/booking.controller.ts`: `88.88%` lines (`71.42%` branch)
+- **Known limitations & next steps:**
+  - Booking cancellation (`POST /api/bookings/:id/cancel`), admin seat addition (`POST /api/events/:id/add-seats`), pagination for `GET /api/bookings/me`, and security hardening (rate limiting, CORS allowlist, security headers) remain for upcoming phases.
+- **Next planned phase:**
+  - **Phase 6:** Booking Cancellation (`POST /api/bookings/:id/cancel`), Admin Add-Seats (`POST /api/events/:id/add-seats`), and Security Hardening.

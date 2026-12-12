@@ -2,7 +2,11 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { closePool, query } from '../../src/config/database';
 import { runMigrations } from '../../src/database/migration-runner';
-import { createBooking, findBookingsByUserId } from '../../src/repositories/booking.repository';
+import {
+  cancelBooking,
+  createBooking,
+  findBookingsByUserId,
+} from '../../src/repositories/booking.repository';
 import { createEvent, updateEvent } from '../../src/repositories/event.repository';
 import { createUser } from '../../src/repositories/user.repository';
 import { hashPassword } from '../../src/utils/password';
@@ -391,5 +395,183 @@ describe('booking repository (seatflux_test)', () => {
     const userBHistory = await findBookingsByUserId(userBId);
     expect(userBHistory).toHaveLength(1);
     expect(userBHistory[0]?.unit_price).toBe('399.00');
+  });
+
+  describe('cancelBooking (seatflux_test)', () => {
+    it('cancels a confirmed booking atomically, records cancelled_at, restores available_seats, and preserves price snapshots and total_seats', async () => {
+      const event = await createEvent({
+        eventCode: `${TEST_CODE_PREFIX}CAN-OK`,
+        name: 'Cancellable Concert',
+        description: null,
+        venue: 'Mumbai Hall',
+        category: 'Concert',
+        eventDate: futureDate(12),
+        price: '199.99',
+        totalSeats: 20,
+      });
+
+      const booked = await createBooking({
+        userId: userAId,
+        eventId: event.id,
+        tickets: 4,
+      });
+      await updateEvent(event.id, { price: '349.00' });
+
+      const cancelled = await cancelBooking({
+        bookingId: booked.booking.id,
+        userId: userAId,
+      });
+
+      expect(cancelled.booking.id).toBe(booked.booking.id);
+      expect(cancelled.booking.status).toBe('CANCELLED');
+      expect(cancelled.booking.cancelled_at).toBeInstanceOf(Date);
+      expect(cancelled.booking.tickets).toBe(4);
+      expect(cancelled.booking.unit_price).toBe('199.99');
+      expect(cancelled.booking.total_price).toBe('799.96');
+      expect(cancelled.booking.booked_at.getTime()).toBe(booked.booking.booked_at.getTime());
+      expect(cancelled.remainingSeats).toBe(20);
+
+      const eventRow = await query<{ total_seats: number; available_seats: number }>(
+        'SELECT total_seats, available_seats FROM events WHERE id = $1',
+        [event.id],
+      );
+      expect(eventRow.rows[0]).toEqual({ total_seats: 20, available_seats: 20 });
+
+      const history = await findBookingsByUserId(userAId);
+      expect(history).toHaveLength(1);
+      expect(history[0]?.status).toBe('CANCELLED');
+      expect(history[0]?.cancelled_at).toBeInstanceOf(Date);
+    });
+
+    it('rejects missing bookings (404), non-owner cancellations (403), duplicate cancellations (409), and started events (409)', async () => {
+      let missingError: unknown;
+      try {
+        await cancelBooking({ bookingId: MISSING_EVENT_ID, userId: userAId });
+      } catch (error) {
+        missingError = error;
+      }
+      expect((missingError as { statusCode?: number }).statusCode).toBe(404);
+
+      const event = await createEvent({
+        eventCode: `${TEST_CODE_PREFIX}CAN-RULES`,
+        name: 'Rule Guard Concert',
+        description: null,
+        venue: 'Arena R',
+        category: 'Concert',
+        eventDate: futureDate(14),
+        price: '100.00',
+        totalSeats: 10,
+      });
+      const booked = await createBooking({
+        userId: userAId,
+        eventId: event.id,
+        tickets: 3,
+      });
+
+      let ownerError: unknown;
+      try {
+        await cancelBooking({ bookingId: booked.booking.id, userId: userBId });
+      } catch (error) {
+        ownerError = error;
+      }
+      expect((ownerError as { statusCode?: number }).statusCode).toBe(403);
+
+      const stillConfirmed = await query<{ status: string }>(
+        'SELECT status FROM bookings WHERE id = $1',
+        [booked.booking.id],
+      );
+      expect(stillConfirmed.rows[0]?.status).toBe('CONFIRMED');
+
+      await cancelBooking({ bookingId: booked.booking.id, userId: userAId });
+
+      let duplicateError: unknown;
+      try {
+        await cancelBooking({ bookingId: booked.booking.id, userId: userAId });
+      } catch (error) {
+        duplicateError = error;
+      }
+      expect((duplicateError as { statusCode?: number }).statusCode).toBe(409);
+
+      const seatsAfterDuplicate = await query<{ available_seats: number }>(
+        'SELECT available_seats FROM events WHERE id = $1',
+        [event.id],
+      );
+      expect(seatsAfterDuplicate.rows[0]?.available_seats).toBe(10);
+
+      const secondBooking = await createBooking({
+        userId: userAId,
+        eventId: event.id,
+        tickets: 2,
+      });
+      await query("UPDATE events SET event_date = NOW() - INTERVAL '1 minute' WHERE id = $1", [
+        event.id,
+      ]);
+
+      let startedError: unknown;
+      try {
+        await cancelBooking({ bookingId: secondBooking.booking.id, userId: userAId });
+      } catch (error) {
+        startedError = error;
+      }
+      expect((startedError as { statusCode?: number }).statusCode).toBe(409);
+
+      const afterStarted = await query<{ available_seats: number }>(
+        'SELECT available_seats FROM events WHERE id = $1',
+        [event.id],
+      );
+      expect(afterStarted.rows[0]?.available_seats).toBe(8);
+    });
+
+    it('rolls back booking cancellation completely if seat restoration or final commit hook fails', async () => {
+      const event = await createEvent({
+        eventCode: `${TEST_CODE_PREFIX}CAN-ROLLBACK`,
+        name: 'Rollback Cancel Event',
+        description: null,
+        venue: 'Safe Venue',
+        category: 'Conference',
+        eventDate: futureDate(15),
+        price: '150.00',
+        totalSeats: 10,
+      });
+      const booked = await createBooking({
+        userId: userAId,
+        eventId: event.id,
+        tickets: 4,
+      });
+
+      await expect(
+        cancelBooking(
+          { bookingId: booked.booking.id, userId: userAId },
+          {
+            afterBookingUpdateHook: () => {
+              throw new Error('Simulated failure before seat restoration');
+            },
+          },
+        ),
+      ).rejects.toThrow();
+
+      await expect(
+        cancelBooking(
+          { bookingId: booked.booking.id, userId: userAId },
+          {
+            afterSeatRestorationHook: () => {
+              throw new Error('Simulated failure before commit');
+            },
+          },
+        ),
+      ).rejects.toThrow();
+
+      const bookingAfter = await query<{ status: string; cancelled_at: Date | null }>(
+        'SELECT status, cancelled_at FROM bookings WHERE id = $1',
+        [booked.booking.id],
+      );
+      expect(bookingAfter.rows[0]).toEqual({ status: 'CONFIRMED', cancelled_at: null });
+
+      const seatsAfter = await query<{ available_seats: number }>(
+        'SELECT available_seats FROM events WHERE id = $1',
+        [event.id],
+      );
+      expect(seatsAfter.rows[0]?.available_seats).toBe(6);
+    });
   });
 });

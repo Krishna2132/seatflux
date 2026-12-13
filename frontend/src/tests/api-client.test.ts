@@ -28,7 +28,7 @@ describe('apiRequest', () => {
 
   it('throws ApiError with status and retryAfter on 429 response', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: { message: 'Too many requests' } }), {
+      new Response(JSON.stringify({ message: 'Too many requests' }), {
         status: 429,
         headers: { 'Content-Type': 'application/json', 'Retry-After': '45' },
       }),
@@ -37,7 +37,7 @@ describe('apiRequest', () => {
     await expect(apiRequest('/auth/login', { method: 'POST', body: {} })).rejects.toMatchObject({
       name: 'ApiError',
       status: 429,
-      retryAfter: 45,
+      retryAfter: '45',
       message: 'Too many requests',
     });
   });

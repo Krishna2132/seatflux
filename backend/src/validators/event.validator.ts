@@ -176,6 +176,17 @@ const eventCodeSchema = requiredTrimmedString('Event code', 50).transform((value
   value.toUpperCase(),
 );
 
+function positiveIntegerSchema(fieldLabel: string) {
+  return z
+    .number({
+      required_error: `${fieldLabel} is required`,
+      invalid_type_error: `${fieldLabel} must be an integer`,
+    })
+    .int(`${fieldLabel} must be an integer`)
+    .min(1, `${fieldLabel} must be at least 1`)
+    .max(MAX_POSTGRES_INTEGER, `${fieldLabel} must not exceed ${MAX_POSTGRES_INTEGER}`);
+}
+
 const descriptionSchema = z
   .string({ invalid_type_error: 'Description must be a string' })
   .trim()
@@ -193,14 +204,7 @@ export const createEventSchema = z
     category: requiredTrimmedString('Category', 80),
     eventDate: isoDateSchema('Event date', true),
     price: numericPriceSchema('Price'),
-    totalSeats: z
-      .number({
-        required_error: 'Total seats is required',
-        invalid_type_error: 'Total seats must be a number',
-      })
-      .int('Total seats must be an integer')
-      .min(1, 'Total seats must be at least 1')
-      .max(MAX_POSTGRES_INTEGER, `Total seats must not exceed ${MAX_POSTGRES_INTEGER}`),
+    totalSeats: positiveIntegerSchema('Total seats'),
   })
   .strict();
 
@@ -288,7 +292,17 @@ export function validateUpdateEventInput(payload: unknown): UpdateEventInput {
   return stripUndefinedEntries(parsed) as UpdateEventInput;
 }
 
+export const addSeatsSchema = z
+  .object({
+    seats: positiveIntegerSchema('Seats'),
+  })
+  .strict();
+
 export function validateEventSearchFilters(queryParams: unknown): EventSearchFilters {
   const parsed = parseWithBadRequest(searchEventsQuerySchema, queryParams);
   return stripUndefinedEntries(parsed) as EventSearchFilters;
+}
+
+export function validateAddSeatsInput(payload: unknown): { seats: number } {
+  return parseWithBadRequest(addSeatsSchema, payload);
 }

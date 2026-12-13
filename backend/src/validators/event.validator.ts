@@ -16,8 +16,8 @@ function badRequest(message: string): Error {
   return Object.assign(new Error(message), { statusCode: 400 });
 }
 
-function parseWithBadRequest<TOutput, TInput>(
-  schema: z.ZodType<TOutput, z.ZodTypeDef, TInput>,
+function parseWithBadRequest<TOutput>(
+  schema: z.ZodType<TOutput>,
   payload: unknown,
 ): TOutput {
   const result = schema.safeParse(payload);
@@ -32,8 +32,7 @@ function parseWithBadRequest<TOutput, TInput>(
 function requiredTrimmedString(fieldLabel: string, maxLength: number) {
   return z
     .string({
-      required_error: `${fieldLabel} is required`,
-      invalid_type_error: `${fieldLabel} must be a string`,
+      error: ({ input }) => input === undefined ? `${fieldLabel} is required` : `${fieldLabel} must be a string`,
     })
     .trim()
     .min(1, `${fieldLabel} is required`)
@@ -89,8 +88,9 @@ function parseIsoTimestampWithTimezone(value: string): Date | null {
 function isoDateSchema(fieldLabel: string, requireFuture: boolean) {
   return z
     .string({
-      required_error: `${fieldLabel} is required`,
-      invalid_type_error: `${fieldLabel} must be an ISO 8601 timestamp string`,
+      error: ({ input }) => input === undefined
+        ? `${fieldLabel} is required`
+        : `${fieldLabel} must be an ISO 8601 timestamp string`,
     })
     .transform((value, ctx) => {
       const parsed = parseIsoTimestampWithTimezone(value);
@@ -141,9 +141,7 @@ function normalizeNumericPrice(value: string | number): string | null {
 function numericPriceSchema(fieldLabel: string) {
   return z
     .union([z.string(), z.number()], {
-      errorMap: () => ({
-        message: `${fieldLabel} must be a non-negative monetary amount with at most 2 decimal places`,
-      }),
+      error: `${fieldLabel} must be a non-negative monetary amount with at most 2 decimal places`,
     })
     .transform((value, ctx) => {
     const normalized = normalizeNumericPrice(value);
@@ -166,11 +164,10 @@ function priceToCents(price: string): bigint {
 
 const eventIdSchema = z
   .string({
-    required_error: 'Event ID is required',
-    invalid_type_error: 'Event ID must be a string',
+    error: ({ input }) => input === undefined ? 'Event ID is required' : 'Event ID must be a string',
   })
   .trim()
-  .uuid('Invalid event ID');
+  .pipe(z.guid('Invalid event ID'));
 
 const eventCodeSchema = requiredTrimmedString('Event code', 50).transform((value) =>
   value.toUpperCase(),
@@ -179,8 +176,7 @@ const eventCodeSchema = requiredTrimmedString('Event code', 50).transform((value
 function positiveIntegerSchema(fieldLabel: string) {
   return z
     .number({
-      required_error: `${fieldLabel} is required`,
-      invalid_type_error: `${fieldLabel} must be an integer`,
+      error: ({ input }) => input === undefined ? `${fieldLabel} is required` : `${fieldLabel} must be an integer`,
     })
     .int(`${fieldLabel} must be an integer`)
     .min(1, `${fieldLabel} must be at least 1`)
@@ -188,7 +184,7 @@ function positiveIntegerSchema(fieldLabel: string) {
 }
 
 const descriptionSchema = z
-  .string({ invalid_type_error: 'Description must be a string' })
+  .string({ error: 'Description must be a string' })
   .trim()
   .max(5000, 'Description must not exceed 5000 characters')
   .nullable()

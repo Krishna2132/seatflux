@@ -114,6 +114,64 @@ describe('Event Management & Search API (/api/events)', () => {
     });
   });
 
+  describe('POST /api/events/:id/add-seats', () => {
+    it('adds capacity and availability without changing occupied seats', async () => {
+      const created = await request(app)
+        .post('/api/events')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          eventCode: `${TEST_CODE_PREFIX}ADD`,
+          name: 'Inventory Workshop',
+          venue: 'Arena',
+          category: 'Conference',
+          eventDate: futureIso(3),
+          price: '25.00',
+          totalSeats: 10,
+        });
+      expect(created.status).toBe(201);
+      const id = created.body.event.id as string;
+      const booked = await request(app)
+        .post(`/api/events/${id}/book`)
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ tickets: 3 });
+      expect(booked.status).toBe(201);
+
+      const response = await request(app)
+        .post(`/api/events/${id}/add-seats`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ seats: 5 });
+      expect(response.status).toBe(200);
+      expect(response.body.event).toMatchObject({ id, totalSeats: 15, availableSeats: 12 });
+
+      const overflow = await request(app)
+        .post(`/api/events/${id}/add-seats`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ seats: 2147483647 });
+      expect(overflow.status).toBe(409);
+      const inventory = await query('SELECT total_seats, available_seats FROM events WHERE id = $1', [id]);
+      expect(inventory.rows[0]).toEqual({ total_seats: 15, available_seats: 12 });
+    });
+
+    it('enforces authentication, administrator role, and strict validation', async () => {
+      const endpoint = `/api/events/${MISSING_EVENT_ID}/add-seats`;
+      expect((await request(app).post(endpoint).send({ seats: 4 })).status).toBe(401);
+      expect((await request(app).post(endpoint).set('Authorization', `Bearer ${userToken}`).send({ seats: 4 })).status).toBe(403);
+
+      for (const payload of [{}, { seats: 0 }, { seats: 1.5 }, { seats: '4' }, { seats: 4, extra: true }]) {
+        const response = await request(app).post(endpoint)
+          .set('Authorization', `Bearer ${adminToken}`).send(payload);
+        expect(response.status).toBe(400);
+      }
+
+      const invalidId = await request(app).post('/api/events/not-a-uuid/add-seats')
+        .set('Authorization', `Bearer ${adminToken}`).send({ seats: 4 });
+      expect(invalidId.status).toBe(400);
+      const missing = await request(app).post(endpoint)
+        .set('Authorization', `Bearer ${adminToken}`).send({ seats: 4 });
+      expect(missing.status).toBe(404);
+    });
+  });
+
   describe('POST /api/events', () => {
     it('allows an ADMIN to create a future event with HTTP 201 and initializes availableSeats', async () => {
       const response = await request(app)

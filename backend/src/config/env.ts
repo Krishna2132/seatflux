@@ -14,6 +14,7 @@ export interface EnvConfig {
   jwtSecret?: string;
   jwtExpiresIn: string;
   bcryptSaltRounds: number;
+  corsOrigins: string[];
 }
 
 export interface AuthConfig {
@@ -130,6 +131,23 @@ function parseBcryptSaltRounds(rawValue: string | undefined, nodeEnv: NodeEnv): 
   return rounds;
 }
 
+function parseCorsOrigins(value: string | undefined): string[] {
+  if (!value?.trim()) return [];
+
+  return value.split(',').map((entry) => {
+    const origin = entry.trim();
+    try {
+      const url = new URL(origin);
+      if ((url.protocol === 'https:' || url.protocol === 'http:') && url.origin === origin) {
+        return origin;
+      }
+    } catch {
+      // Report a configuration error without exposing the supplied value.
+    }
+    throw new Error('Invalid CORS_ORIGIN configuration. Expected comma-separated HTTP(S) origins.');
+  });
+}
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): EnvConfig {
   const nodeEnv = parseNodeEnv(source.NODE_ENV);
 
@@ -142,6 +160,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): EnvConfig {
     jwtSecret: parseJwtSecret(source.JWT_SECRET),
     jwtExpiresIn: parseJwtExpiresIn(source.JWT_EXPIRES_IN),
     bcryptSaltRounds: parseBcryptSaltRounds(source.BCRYPT_SALT_ROUNDS, nodeEnv),
+    corsOrigins: parseCorsOrigins(source.CORS_ORIGIN),
   };
 }
 

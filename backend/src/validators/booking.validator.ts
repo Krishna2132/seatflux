@@ -22,8 +22,7 @@ export const createBookingSchema = z
   .object({
     tickets: z
       .number({
-        required_error: 'Tickets quantity is required',
-        invalid_type_error: 'Tickets must be an integer',
+        error: ({ input }) => input === undefined ? 'Tickets quantity is required' : 'Tickets must be an integer',
       })
       .int('Tickets must be an integer')
       .min(1, 'Tickets must be at least 1')
@@ -33,11 +32,10 @@ export const createBookingSchema = z
 
 export const bookingIdSchema = z
   .string({
-    required_error: 'Booking ID is required',
-    invalid_type_error: 'Booking ID must be a string',
+    error: ({ input }) => input === undefined ? 'Booking ID is required' : 'Booking ID must be a string',
   })
   .trim()
-  .uuid('Invalid booking ID');
+  .pipe(z.guid('Invalid booking ID'));
 
 export const cancelBookingBodySchema = z.object({}).strict();
 

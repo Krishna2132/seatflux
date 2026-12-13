@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { closePool, query } from '../../src/config/database';
 import { runMigrations } from '../../src/database/migration-runner';
 import {
+  addEventSeats,
   createEvent,
   deleteEvent,
   findEventById,
@@ -387,5 +388,100 @@ describe('event repository (seatflux_test)', () => {
     expect(deleteConflictError).toBeInstanceOf(Error);
     expect((deleteConflictError as { statusCode?: number }).statusCode).toBe(409);
     expect(await findEventById(protectedEvent.id)).not.toBeNull();
+  });
+
+  describe('addEventSeats (seatflux_test)', () => {
+    it('atomically increments total_seats and available_seats, restores sold-out events, and preserves bookings and price', async () => {
+      const event = await createEvent({
+        eventCode: `${TEST_CODE_PREFIX}SEATS-OK`,
+        name: 'Expandable Conference',
+        description: null,
+        venue: 'Main Hall',
+        category: 'Conference',
+        eventDate: futureIsoDate(20),
+        price: '199.99',
+        totalSeats: 100,
+      });
+      await query('UPDATE events SET available_seats = 0 WHERE id = $1', [event.id]);
+
+      const userResult = await query<{ id: string }>(
+        `INSERT INTO users (name, email, password_hash, role)
+         VALUES ($1, $2, $3, 'USER')
+         RETURNING id`,
+        ['Seat Guard User', TEST_USER_EMAIL, '$2b$04$examplehashvalueforintegrationtest'],
+      );
+      const userId = userResult.rows[0].id;
+
+      const bookingResult = await query<{ id: string }>(
+        `INSERT INTO bookings (user_id, event_id, tickets, unit_price, total_price, status)
+         VALUES ($1, $2, $3, $4, $5, 'CONFIRMED')
+         RETURNING id`,
+        [userId, event.id, 100, '199.99', '19999.00'],
+      );
+
+      const updated = await addEventSeats(event.id, 50);
+
+      expect(updated).not.toBeNull();
+      expect(updated?.total_seats).toBe(150);
+      expect(updated?.available_seats).toBe(50);
+      expect((updated?.total_seats ?? 0) - (updated?.available_seats ?? 0)).toBe(100);
+      expect(updated?.price).toBe('199.99');
+
+      const bookingCheck = await query<{ tickets: number; total_price: string }>(
+        'SELECT tickets, total_price FROM bookings WHERE id = $1',
+        [bookingResult.rows[0].id],
+      );
+      expect(bookingCheck.rows[0]).toEqual({ tickets: 100, total_price: '19999.00' });
+    });
+
+    it('returns null for nonexistent event and rejects integer overflow (409) and started events (409) without partial changes', async () => {
+      const missing = await addEventSeats('00000000-0000-4000-8000-000000000000', 25);
+      expect(missing).toBeNull();
+
+      const nearMax = await createEvent({
+        eventCode: `${TEST_CODE_PREFIX}SEATS-MAX`,
+        name: 'Near Capacity Limit',
+        description: null,
+        venue: 'Mega Arena',
+        category: 'Concert',
+        eventDate: futureIsoDate(22),
+        price: '100.00',
+        totalSeats: 2147483640,
+      });
+
+      let overflowError: unknown;
+      try {
+        await addEventSeats(nearMax.id, 10);
+      } catch (error) {
+        overflowError = error;
+      }
+      expect(overflowError).toBeInstanceOf(Error);
+      expect((overflowError as { statusCode?: number }).statusCode).toBe(409);
+
+      const nearMaxAfter = await findEventById(nearMax.id);
+      expect(nearMaxAfter?.total_seats).toBe(2147483640);
+      expect(nearMaxAfter?.available_seats).toBe(2147483640);
+
+      const pastInsert = await query<{ id: string }>(
+        `INSERT INTO events (
+           event_code, name, description, venue, category, event_date, price, total_seats, available_seats
+         ) VALUES ($1, $2, $3, $4, $5, NOW() - INTERVAL '1 hour', $6, $7, $8)
+         RETURNING id`,
+        [`${TEST_CODE_PREFIX}SEATS-PAST`, 'Past Event', null, 'Hall P', 'Workshop', '50.00', 30, 10],
+      );
+
+      let pastError: unknown;
+      try {
+        await addEventSeats(pastInsert.rows[0].id, 15);
+      } catch (error) {
+        pastError = error;
+      }
+      expect(pastError).toBeInstanceOf(Error);
+      expect((pastError as { statusCode?: number }).statusCode).toBe(409);
+
+      const pastAfter = await findEventById(pastInsert.rows[0].id);
+      expect(pastAfter?.total_seats).toBe(30);
+      expect(pastAfter?.available_seats).toBe(10);
+    });
   });
 });

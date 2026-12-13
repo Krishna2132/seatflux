@@ -58,6 +58,13 @@ describe('JWT utility', () => {
     expect(() => verifyAccessToken(expiredToken)).toThrow(/Invalid or expired token/i);
   });
 
+  it('requires an expiration claim on a signed access token', () => {
+    const token = jwt.sign({ sub: TEST_USER_ID, role: 'USER' }, process.env.JWT_SECRET as string, {
+      algorithm: 'HS256',
+    });
+    expect(() => verifyAccessToken(token)).toThrow(/Invalid or expired token/i);
+  });
+
   it('rejects tampered tokens', () => {
     const token = signAccessToken({ id: TEST_USER_ID, role: 'USER' });
     const [header, payload, signature] = token.split('.');

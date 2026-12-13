@@ -143,7 +143,7 @@ export function RegisterPage() {
             </div>
           )}
 
-          <Button type="submit" loading={loading} className="w-full" size="lg">
+          <Button type="submit" isLoading={loading} className="w-full" size="lg">
             <UserPlus className="h-4 w-4" />
             Create account
           </Button>

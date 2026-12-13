@@ -4,26 +4,26 @@ import { Edit, Plus, PlusCircle, Search, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { addEventSeats, deleteEvent, listUpcomingEvents } from '../../api/events.api';
 import { ApiError } from '../../api/client';
-import type { EventItem } from '../../types/event.types';
+import type { PublicEvent } from '../../types/event.types';
 import { formatCurrency, formatEventDate } from '../../utils/format';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
 import { Modal } from '../../components/common/Modal';
-import { EmptyState, ErrorState, Skeleton } from '../../components/common/States';
+import { EmptyState, ErrorState, LoadingSkeleton } from '../../components/common/States';
 
 export function AdminEventsPage() {
   const { token } = useAuth();
-  const [events, setEvents] = useState<EventItem[]>([]);
+  const [events, setEvents] = useState<PublicEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filterText, setFilterText] = useState('');
 
-  const [deleteTarget, setDeleteTarget] = useState<EventItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PublicEvent | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const [seatTarget, setSeatTarget] = useState<EventItem | null>(null);
+  const [seatTarget, setSeatTarget] = useState<PublicEvent | null>(null);
   const [seatsToAdd, setSeatsToAdd] = useState('10');
   const [seatLoading, setSeatLoading] = useState(false);
   const [seatError, setSeatError] = useState<string | null>(null);
@@ -35,7 +35,7 @@ export function AdminEventsPage() {
       setError(null);
       try {
         const res = await listUpcomingEvents(token, signal);
-        setEvents(res.events);
+        setEvents(res);
       } catch (err) {
         if (signal?.aborted) return;
         setError(err instanceof ApiError ? err.message : 'Unable to load events.');
@@ -134,7 +134,7 @@ export function AdminEventsPage() {
       </div>
 
       {loading ? (
-        <Skeleton className="h-64 w-full rounded-2xl" />
+        <LoadingSkeleton count={3} />
       ) : error ? (
         <ErrorState message={error} onRetry={() => void loadEvents()} />
       ) : filteredEvents.length === 0 ? (
@@ -230,7 +230,7 @@ export function AdminEventsPage() {
 
       {/* Delete Confirmation Modal */}
       <Modal
-        open={Boolean(deleteTarget)}
+        isOpen={Boolean(deleteTarget)}
         onClose={() => {
           if (!deleteLoading) setDeleteTarget(null);
         }}
@@ -261,7 +261,7 @@ export function AdminEventsPage() {
               </Button>
               <Button
                 variant="danger"
-                loading={deleteLoading}
+                isLoading={deleteLoading}
                 onClick={() => void handleDelete()}
               >
                 Delete Event
@@ -273,7 +273,7 @@ export function AdminEventsPage() {
 
       {/* Add Seats Modal */}
       <Modal
-        open={Boolean(seatTarget)}
+        isOpen={Boolean(seatTarget)}
         onClose={() => {
           if (!seatLoading) setSeatTarget(null);
         }}
@@ -310,7 +310,7 @@ export function AdminEventsPage() {
               >
                 Cancel
               </Button>
-              <Button loading={seatLoading} onClick={() => void handleAddSeats()}>
+              <Button isLoading={seatLoading} onClick={() => void handleAddSeats()}>
                 Add Seats
               </Button>
             </div>

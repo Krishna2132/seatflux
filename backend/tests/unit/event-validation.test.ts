@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  validateAddSeatsInput,
   validateCreateEventInput,
   validateEventId,
   validateEventSearchFilters,
@@ -297,6 +298,43 @@ describe('event request and search validation', () => {
       ]) {
         expect(() => validateEventSearchFilters(invalidQuery)).toThrow();
         expect(getErrorStatusCode(() => validateEventSearchFilters(invalidQuery))).toBe(400);
+      }
+    });
+  });
+
+  describe('validateAddSeatsInput', () => {
+    it('accepts valid positive integer seat additions up to PostgreSQL INTEGER max', () => {
+      expect(validateAddSeatsInput({ seats: 1 })).toEqual({ seats: 1 });
+      expect(validateAddSeatsInput({ seats: 50 })).toEqual({ seats: 50 });
+      expect(validateAddSeatsInput({ seats: 2147483647 })).toEqual({ seats: 2147483647 });
+    });
+
+    it('rejects zero, negative, decimal, non-numeric, out-of-range, and non-object inputs with HTTP 400', () => {
+      for (const badPayload of [
+        {},
+        null,
+        undefined,
+        '50',
+        ['50'],
+        { seats: 0 },
+        { seats: -10 },
+        { seats: 12.5 },
+        { seats: '50' },
+        { seats: null },
+        { seats: true },
+        { seats: false },
+        { seats: [50] },
+        { seats: { count: 50 } },
+        { seats: 2147483648 },
+        { seats: Number.MAX_SAFE_INTEGER },
+        { seats: Number.NaN },
+        { seats: Number.POSITIVE_INFINITY },
+        { seats: 50, totalSeats: 150 },
+        { seats: 50, availableSeats: 150 },
+        { seats: 50, unexpected: true },
+      ]) {
+        expect(() => validateAddSeatsInput(badPayload)).toThrow();
+        expect(getErrorStatusCode(() => validateAddSeatsInput(badPayload))).toBe(400);
       }
     });
   });

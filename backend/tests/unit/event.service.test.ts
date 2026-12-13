@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  addEventSeats as addEventSeatsRepo,
   createEvent as createEventRepo,
   deleteEvent as deleteEventRepo,
   listUpcomingEvents as listUpcomingEventsRepo,
@@ -7,6 +8,7 @@ import {
   updateEvent as updateEventRepo,
 } from '../../src/repositories/event.repository';
 import {
+  addEventSeats,
   createEvent,
   deleteEvent,
   listUpcomingEvents,
@@ -16,6 +18,7 @@ import {
 import { EventRecord, EventSearchFilters, UpdateEventInput } from '../../src/types/event.types';
 
 vi.mock('../../src/repositories/event.repository', () => ({
+  addEventSeats: vi.fn(),
   createEvent: vi.fn(),
   listUpcomingEvents: vi.fn(),
   searchUpcomingEvents: vi.fn(),
@@ -248,6 +251,56 @@ describe('event management service', () => {
         statusCode: 409,
         message: 'Event cannot be deleted because it has existing booking history',
       });
+    });
+  });
+
+  describe('addEventSeats', () => {
+    it('adds positive integer seats cleanly and returns updated PublicEvent DTO', async () => {
+      const updatedRecord = buildEventRecord({
+        total_seats: 150,
+        available_seats: 125,
+        updated_at: new Date('2027-01-03T12:00:00.000Z'),
+      });
+      vi.mocked(addEventSeatsRepo).mockResolvedValueOnce(updatedRecord);
+
+      const updated = await addEventSeats(SAMPLE_EVENT_ID, 50);
+
+      expect(addEventSeatsRepo).toHaveBeenCalledWith(SAMPLE_EVENT_ID, 50);
+      expect(updated.totalSeats).toBe(150);
+      expect(updated.availableSeats).toBe(125);
+      expect(updated.updatedAt).toBe('2027-01-03T12:00:00.000Z');
+    });
+
+    it('rejects invalid event IDs and zero, negative, or decimal seat quantities with HTTP 400 before calling repository', async () => {
+      await expect(addEventSeats('not-a-uuid', 20)).rejects.toMatchObject({ statusCode: 400 });
+      await expect(addEventSeats(SAMPLE_EVENT_ID, 0)).rejects.toMatchObject({ statusCode: 400 });
+      await expect(addEventSeats(SAMPLE_EVENT_ID, -5)).rejects.toMatchObject({ statusCode: 400 });
+      await expect(addEventSeats(SAMPLE_EVENT_ID, 4.5)).rejects.toMatchObject({ statusCode: 400 });
+
+      expect(addEventSeatsRepo).not.toHaveBeenCalled();
+    });
+
+    it('throws HTTP 404 when missing, propagates 409 capacity/started conflicts, and masks unexpected errors', async () => {
+      vi.mocked(addEventSeatsRepo).mockResolvedValueOnce(null);
+      await expect(addEventSeats(SAMPLE_EVENT_ID, 25)).rejects.toMatchObject({
+        statusCode: 404,
+        message: 'Event not found',
+      });
+
+      vi.mocked(addEventSeatsRepo).mockRejectedValueOnce(
+        Object.assign(new Error('Requested seat addition exceeds maximum event capacity'), {
+          statusCode: 409,
+        }),
+      );
+      await expect(addEventSeats(SAMPLE_EVENT_ID, 25)).rejects.toMatchObject({
+        statusCode: 409,
+        message: 'Requested seat addition exceeds maximum event capacity',
+      });
+
+      vi.mocked(addEventSeatsRepo).mockRejectedValueOnce(new Error('raw pg socket closed'));
+      await expect(addEventSeats(SAMPLE_EVENT_ID, 25)).rejects.toThrow(
+        'Unable to add event seats',
+      );
     });
   });
 });

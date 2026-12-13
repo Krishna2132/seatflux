@@ -9,10 +9,8 @@ build/
 
 # Environment variables (never commit real secrets)
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
 
 # Coverage and test artifacts
 coverage/

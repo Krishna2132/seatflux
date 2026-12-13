@@ -1,4 +1,4 @@
-import { query } from '../config/database';
+import { getClient, query } from '../config/database';
 import {
   CreateEventInput,
   EventId,
@@ -13,6 +13,7 @@ const UPCOMING_ORDER_BY = 'ORDER BY event_date ASC, id ASC';
 const LIKE_ESCAPE_CLAUSE = "ESCAPE '\\'";
 const PG_UNIQUE_VIOLATION = '23505';
 const PG_FOREIGN_KEY_VIOLATION = '23503';
+const PG_NUMERIC_VALUE_OUT_OF_RANGE = '22003';
 
 function getPgErrorCode(error: unknown): string | undefined {
   if (typeof error !== 'object' || error === null) {
@@ -241,5 +242,79 @@ export async function deleteEvent(id: EventId): Promise<boolean> {
     }
 
     throw new Error('Failed to delete event record');
+  }
+}
+
+export async function addEventSeats(id: EventId, seats: number): Promise<EventRecord | null> {
+  const client = await getClient();
+  let transactionStarted = false;
+
+  try {
+    await client.query('BEGIN');
+    transactionStarted = true;
+
+    const lockResult = await client.query<{ id: string; event_date: Date }>(
+      `SELECT id, event_date
+       FROM events
+       WHERE id = $1
+       FOR UPDATE`,
+      [id],
+    );
+
+    const lockedEvent = lockResult.rows[0];
+    if (!lockedEvent) {
+      await client.query('COMMIT');
+      transactionStarted = false;
+      return null;
+    }
+
+    const clockResult = await client.query<{ has_started: boolean }>(
+      'SELECT ($1::timestamptz <= clock_timestamp()) AS has_started',
+      [lockedEvent.event_date],
+    );
+    if (clockResult.rows[0]?.has_started) {
+      throw createHttpError(
+        'Cannot add seats to an event that has already started or passed',
+        409,
+      );
+    }
+
+    const updateResult = await client.query<EventRecord>(
+      `UPDATE events
+       SET total_seats = total_seats + $1,
+           available_seats = available_seats + $1,
+           updated_at = clock_timestamp()
+       WHERE id = $2
+         AND event_date > clock_timestamp()
+       RETURNING ${EVENT_COLUMNS}`,
+      [seats, id],
+    );
+
+    if (updateResult.rowCount !== 1) {
+      throw createHttpError('Event is no longer eligible for seat addition', 409);
+    }
+
+    await client.query('COMMIT');
+    transactionStarted = false;
+    return updateResult.rows[0];
+  } catch (error) {
+    if (transactionStarted) {
+      await client.query('ROLLBACK').catch(() => undefined);
+    }
+
+    if (typeof error === 'object' && error !== null) {
+      const statusCode = (error as { statusCode?: unknown }).statusCode;
+      if (typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500) {
+        throw error;
+      }
+    }
+
+    if (getPgErrorCode(error) === PG_NUMERIC_VALUE_OUT_OF_RANGE) {
+      throw createHttpError('Requested seat addition exceeds maximum event capacity', 409);
+    }
+
+    throw new Error('Failed to update event seat capacity');
+  } finally {
+    client.release();
   }
 }

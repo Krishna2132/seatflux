@@ -7,6 +7,7 @@ import {
   PublicEvent,
   UpdateEventInput,
 } from '../types/event.types';
+import { validateAddSeatsInput, validateEventId } from '../validators/event.validator';
 
 function toPublicEvent(event: EventRecord): PublicEvent {
   return {
@@ -144,5 +145,21 @@ export async function deleteEvent(id: EventId): Promise<void> {
     }
   } catch (error) {
     rethrowSafeError(error, 'Unable to delete event');
+  }
+}
+
+export async function addEventSeats(id: EventId, seats: number): Promise<PublicEvent> {
+  const validatedId = validateEventId(id);
+  const { seats: validatedSeats } = validateAddSeatsInput({ seats });
+
+  try {
+    const updated = await eventRepository.addEventSeats(validatedId, validatedSeats);
+    if (!updated) {
+      throw createNotFoundError();
+    }
+
+    return toPublicEvent(updated);
+  } catch (error) {
+    rethrowSafeError(error, 'Unable to add event seats');
   }
 }

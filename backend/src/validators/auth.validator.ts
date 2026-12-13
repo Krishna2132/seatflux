@@ -3,7 +3,7 @@ import { LoginInput, RegisterInput } from '../types/auth.types';
 import { PASSWORD_MAX_UTF8_BYTES, PASSWORD_MIN_LENGTH } from '../utils/password';
 
 const normalizedEmailSchema = z
-  .string({ required_error: 'Email is required' })
+  .string({ error: ({ input }) => input === undefined ? 'Email is required' : undefined })
   .trim()
   .toLowerCase()
   .min(1, 'Email is required')
@@ -11,7 +11,7 @@ const normalizedEmailSchema = z
   .email('Invalid email format');
 
 const registerPasswordSchema = z
-  .string({ required_error: 'Password is required' })
+  .string({ error: ({ input }) => input === undefined ? 'Password is required' : undefined })
   .min(PASSWORD_MIN_LENGTH, `Password must be at least ${PASSWORD_MIN_LENGTH} characters long`)
   .refine(
     (value) => Buffer.byteLength(value, 'utf8') <= PASSWORD_MAX_UTF8_BYTES,
@@ -21,7 +21,7 @@ const registerPasswordSchema = z
 export const registerSchema = z
   .object({
     name: z
-      .string({ required_error: 'Name is required' })
+      .string({ error: ({ input }) => input === undefined ? 'Name is required' : undefined })
       .trim()
       .min(1, 'Name is required')
       .max(150, 'Name must not exceed 150 characters'),
@@ -34,7 +34,7 @@ export const loginSchema = z
   .object({
     email: normalizedEmailSchema,
     password: z
-      .string({ required_error: 'Password is required' })
+      .string({ error: ({ input }) => input === undefined ? 'Password is required' : undefined })
       .min(1, 'Password is required')
       .max(256, 'Password exceeds maximum allowed length'),
   })

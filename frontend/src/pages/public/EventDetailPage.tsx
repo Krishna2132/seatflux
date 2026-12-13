@@ -15,7 +15,7 @@ import { useAuth } from '../../context/AuthContext';
 import { listUpcomingEvents } from '../../api/events.api';
 import { bookEventTickets } from '../../api/bookings.api';
 import { ApiError } from '../../api/client';
-import type { EventItem } from '../../types/event.types';
+import type { PublicEvent } from '../../types/event.types';
 import type { PublicBooking } from '../../types/booking.types';
 import {
   FALLBACK_EVENT_IMAGE,
@@ -26,13 +26,13 @@ import {
 import { calculateBookingTotal, isEventBookable } from '../../utils/event-helpers';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
-import { ErrorState, Skeleton } from '../../components/common/States';
+import { ErrorState, LoadingSkeleton } from '../../components/common/States';
 
 export function EventDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { token } = useAuth();
 
-  const [event, setEvent] = useState<EventItem | null>(null);
+  const [event, setEvent] = useState<PublicEvent | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,7 +48,7 @@ export function EventDetailPage() {
       setError(null);
       try {
         const res = await listUpcomingEvents(token, signal);
-        const found = res.events.find((item) => item.id === id) ?? null;
+        const found = res.find((item) => item.id === id) ?? null;
         if (!found) {
           setError('Event not found or no longer upcoming.');
         } else {
@@ -79,7 +79,7 @@ export function EventDetailPage() {
     setBookingError(null);
     try {
       const res = await bookEventTickets(token, event.id, { tickets });
-      setConfirmedBooking(res.booking);
+      setConfirmedBooking(res);
       await loadEvent();
     } catch (err) {
       setBookingError(
@@ -94,11 +94,7 @@ export function EventDetailPage() {
   if (loading) {
     return (
       <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
-        <Skeleton className="h-72 w-full rounded-2xl" />
-        <div className="mt-6 grid gap-6 lg:grid-cols-3">
-          <Skeleton className="h-48 lg:col-span-2" />
-          <Skeleton className="h-48" />
-        </div>
+        <LoadingSkeleton count={3} />
       </div>
     );
   }
@@ -297,7 +293,7 @@ export function EventDetailPage() {
 
                     <Button
                       onClick={() => void handleBook()}
-                      loading={bookingLoading}
+                      isLoading={bookingLoading}
                       className="w-full"
                       size="lg"
                     >

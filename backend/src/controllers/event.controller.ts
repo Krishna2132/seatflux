@@ -1,11 +1,23 @@
 import { NextFunction, Request, Response } from 'express';
 import * as eventService from '../services/event.service';
 import {
+  validateAddSeatsInput,
   validateCreateEventInput,
   validateEventId,
   validateEventSearchFilters,
   validateUpdateEventInput,
 } from '../validators/event.validator';
+
+export async function addEventSeats(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const id = validateEventId(req.params.id);
+    const { seats } = validateAddSeatsInput(req.body);
+    const event = await eventService.addEventSeats(id, seats);
+    res.status(200).json({ event });
+  } catch (error) {
+    next(error);
+  }
+}
 
 export async function createEvent(
   req: Request,

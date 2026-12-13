@@ -9,12 +9,12 @@
 ## 2. Neon PostgreSQL Setup
 1. Create a Neon project and copy the pooled or direct SSL connection string (`?sslmode=require`).
 2. Keep `seatflux_db` (local) and Neon (production) strictly separate. Never run automated tests against Neon.
-3. Migrations run automatically on Render startup via `npm run migrate && npm start`.
+3. Migrations run automatically on Render startup via `npm run db:migrate && npm start`.
 
 ## 3. Render Backend Configuration
 - **Root Directory:** `backend`
-- **Build Command:** `npm ci && npm run build`
-- **Start Command:** `npm run migrate && npm start`
+- **Build Command:** `npm ci --include=dev && npm run build`
+- **Start Command:** `npm run db:migrate && npm start`
 - **Health Check:** `/api/health`
 - **Required Environment Variables:**
   - `NODE_ENV=production`

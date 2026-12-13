@@ -23,7 +23,7 @@ function parseVerifiedPayload(decoded: unknown): JwtAccessPayload {
     throw createInvalidTokenError();
   }
 
-  if (!isUserRole(record.role)) {
+  if (!isUserRole(record.role) || typeof record.exp !== 'number' || !Number.isFinite(record.exp)) {
     throw createInvalidTokenError();
   }
 
@@ -31,7 +31,7 @@ function parseVerifiedPayload(decoded: unknown): JwtAccessPayload {
     sub: record.sub,
     role: record.role,
     iat: typeof record.iat === 'number' ? record.iat : undefined,
-    exp: typeof record.exp === 'number' ? record.exp : undefined,
+    exp: record.exp,
   };
 }
 

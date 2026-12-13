@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarX2, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { listUpcomingEvents, searchEvents } from '../../api/events.api';
 import { ApiError } from '../../api/client';
-import type { EventItem, EventSearchFilters } from '../../types/event.types';
+import type { PublicEvent, EventSearchFilters } from '../../types/event.types';
 import { EventCard } from '../../components/events/EventCard';
 import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
-import { EmptyState, ErrorState, EventCardSkeleton } from '../../components/common/States';
+import { EmptyState, ErrorState, LoadingSkeleton } from '../../components/common/States';
 
 type SortOption = 'date_asc' | 'price_asc' | 'price_desc';
 
@@ -25,7 +25,7 @@ export function EventsPage() {
   const [maxPrice, setMaxPrice] = useState(searchParams.get('maxPrice') ?? '');
   const [sortBy, setSortBy] = useState<SortOption>('date_asc');
 
-  const [events, setEvents] = useState<EventItem[]>([]);
+  const [events, setEvents] = useState<PublicEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
@@ -54,7 +54,7 @@ export function EventsPage() {
         const res = hasFilters
           ? await searchEvents(token, activeFilters, signal)
           : await listUpcomingEvents(token, signal);
-        setEvents(res.events);
+        setEvents(res);
       } catch (err) {
         if (signal?.aborted) return;
         setError(err instanceof ApiError ? err.message : 'Unable to load events.');
@@ -207,16 +207,11 @@ export function EventsPage() {
       {/* Content */}
       <div className="mt-4">
         {loading ? (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            <EventCardSkeleton />
-            <EventCardSkeleton />
-            <EventCardSkeleton />
-          </div>
+          <LoadingSkeleton count={3} />
         ) : error ? (
           <ErrorState message={error} onRetry={() => void fetchEvents()} />
         ) : sortedEvents.length === 0 ? (
           <EmptyState
-            icon={<CalendarX2 className="h-6 w-6" />}
             title="No matching events"
             description="Try adjusting or clearing your search filters to see more upcoming events."
             action={

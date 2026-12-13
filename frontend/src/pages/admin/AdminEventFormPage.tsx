@@ -6,7 +6,7 @@ import { createEvent, listUpcomingEvents, updateEvent } from '../../api/events.a
 import { ApiError } from '../../api/client';
 import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
-import { Skeleton } from '../../components/common/States';
+import { LoadingSkeleton } from '../../components/common/States';
 
 function toLocalDateTimeInput(isoString: string): string {
   const date = new Date(isoString);
@@ -42,7 +42,7 @@ export function AdminEventFormPage() {
     setInitialLoading(true);
     listUpcomingEvents(token, controller.signal)
       .then((res) => {
-        const found = res.events.find((e) => e.id === id);
+        const found = res.find((e) => e.id === id);
         if (!found) {
           setError('Event not found.');
           return;
@@ -126,7 +126,7 @@ export function AdminEventFormPage() {
   };
 
   if (initialLoading) {
-    return <Skeleton className="h-96 w-full rounded-2xl" />;
+    return <LoadingSkeleton count={2} />;
   }
 
   return (
@@ -242,7 +242,7 @@ export function AdminEventFormPage() {
                 Cancel
               </Button>
             </Link>
-            <Button type="submit" loading={submitting}>
+            <Button type="submit" isLoading={submitting}>
               <Save className="h-4 w-4" />
               {isEdit ? 'Save Changes' : 'Create Event'}
             </Button>

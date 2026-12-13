@@ -376,4 +376,173 @@ describe('Booking & History API (/api/events/:id/book & /api/bookings/me)', () =
       expect(adminRes.body.bookings[0]?.id).toBe(adminDbCheck.rows[0]?.id);
     });
   });
+
+  describe('POST /api/bookings/:id/cancel', () => {
+    it('allows the booking owner to cancel, restores available seats, preserves price snapshots, and reflects in history', async () => {
+      const event = await createEvent({
+        eventCode: `${TEST_CODE_PREFIX}CAN-OK`,
+        name: 'Cancellable API Concert',
+        description: null,
+        venue: 'City Arena',
+        category: 'Concert',
+        eventDate: futureDate(14),
+        price: '249.99',
+        totalSeats: 20,
+      });
+
+      const bookRes = await request(app)
+        .post(`/api/events/${event.id}/book`)
+        .set('Authorization', `Bearer ${userAToken}`)
+        .send({ tickets: 3 });
+      expect(bookRes.status).toBe(201);
+      const bookingId = bookRes.body.booking.id as string;
+
+      const priceUpd = await request(app)
+        .put(`/api/events/${event.id}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ price: '399.00' });
+      expect(priceUpd.status).toBe(200);
+
+      const cancelRes = await request(app)
+        .post(`/api/bookings/${bookingId}/cancel`)
+        .set('Authorization', `Bearer ${userAToken}`);
+
+      expect(cancelRes.status).toBe(200);
+      expect(cancelRes.body.booking).toMatchObject({
+        id: bookingId,
+        eventId: event.id,
+        tickets: 3,
+        unitPrice: '249.99',
+        totalPrice: '749.97',
+        status: 'CANCELLED',
+        bookedAt: expect.any(String),
+        cancelledAt: expect.any(String),
+      });
+
+      const eventRow = await query<{ total_seats: number; available_seats: number }>(
+        'SELECT total_seats, available_seats FROM events WHERE id = $1',
+        [event.id],
+      );
+      expect(eventRow.rows[0]).toEqual({ total_seats: 20, available_seats: 20 });
+
+      const historyRes = await request(app)
+        .get('/api/bookings/me')
+        .set('Authorization', `Bearer ${userAToken}`);
+      expect(historyRes.status).toBe(200);
+      expect(historyRes.body.bookings).toHaveLength(1);
+      expect(historyRes.body.bookings[0]).toMatchObject({
+        id: bookingId,
+        status: 'CANCELLED',
+        unitPrice: '249.99',
+        totalPrice: '749.97',
+        cancelledAt: expect.any(String),
+      });
+    });
+
+    it('rejects unauthenticated requests (401), invalid UUIDs/unexpected payloads (400), and missing bookings (404)', async () => {
+      const unauthRes = await request(app).post(`/api/bookings/${MISSING_EVENT_ID}/cancel`);
+      expect(unauthRes.status).toBe(401);
+
+      const badIdRes = await request(app)
+        .post('/api/bookings/not-a-uuid/cancel')
+        .set('Authorization', `Bearer ${userAToken}`);
+      expect(badIdRes.status).toBe(400);
+
+      const unexpectedBodyRes = await request(app)
+        .post(`/api/bookings/${MISSING_EVENT_ID}/cancel`)
+        .set('Authorization', `Bearer ${userAToken}`)
+        .send({ status: 'CANCELLED', userId: userBId });
+      expect(unexpectedBodyRes.status).toBe(400);
+
+      const missingRes = await request(app)
+        .post(`/api/bookings/${MISSING_EVENT_ID}/cancel`)
+        .set('Authorization', `Bearer ${userAToken}`);
+      expect(missingRes.status).toBe(404);
+    });
+
+    it('prevents another user or ADMIN from cancelling a booking (403) and blocks duplicate cancellations (409)', async () => {
+      const event = await createEvent({
+        eventCode: `${TEST_CODE_PREFIX}CAN-AUTH`,
+        name: 'Ownership Guard Concert',
+        description: null,
+        venue: 'Arena O',
+        category: 'Concert',
+        eventDate: futureDate(12),
+        price: '120.00',
+        totalSeats: 15,
+      });
+
+      const bookRes = await request(app)
+        .post(`/api/events/${event.id}/book`)
+        .set('Authorization', `Bearer ${userAToken}`)
+        .send({ tickets: 4 });
+      const bookingId = bookRes.body.booking.id as string;
+
+      const otherUserRes = await request(app)
+        .post(`/api/bookings/${bookingId}/cancel`)
+        .set('Authorization', `Bearer ${userBToken}`);
+      expect(otherUserRes.status).toBe(403);
+
+      const adminRes = await request(app)
+        .post(`/api/bookings/${bookingId}/cancel`)
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(adminRes.status).toBe(403);
+
+      const firstCancelRes = await request(app)
+        .post(`/api/bookings/${bookingId}/cancel`)
+        .set('Authorization', `Bearer ${userAToken}`);
+      expect(firstCancelRes.status).toBe(200);
+
+      const duplicateCancelRes = await request(app)
+        .post(`/api/bookings/${bookingId}/cancel`)
+        .set('Authorization', `Bearer ${userAToken}`);
+      expect(duplicateCancelRes.status).toBe(409);
+
+      const seatsCheck = await query<{ available_seats: number }>(
+        'SELECT available_seats FROM events WHERE id = $1',
+        [event.id],
+      );
+      expect(seatsCheck.rows[0]?.available_seats).toBe(15);
+    });
+
+    it('rejects cancelling a booking once the associated event has started (409)', async () => {
+      const event = await createEvent({
+        eventCode: `${TEST_CODE_PREFIX}CAN-START`,
+        name: 'Started Event Guard',
+        description: null,
+        venue: 'Stage S',
+        category: 'Concert',
+        eventDate: futureDate(10),
+        price: '90.00',
+        totalSeats: 10,
+      });
+
+      const bookRes = await request(app)
+        .post(`/api/events/${event.id}/book`)
+        .set('Authorization', `Bearer ${userAToken}`)
+        .send({ tickets: 2 });
+      const bookingId = bookRes.body.booking.id as string;
+
+      await query("UPDATE events SET event_date = NOW() - INTERVAL '5 minutes' WHERE id = $1", [
+        event.id,
+      ]);
+
+      const startedRes = await request(app)
+        .post(`/api/bookings/${bookingId}/cancel`)
+        .set('Authorization', `Bearer ${userAToken}`);
+      expect(startedRes.status).toBe(409);
+
+      const dbBooking = await query<{ status: string }>(
+        'SELECT status FROM bookings WHERE id = $1',
+        [bookingId],
+      );
+      expect(dbBooking.rows[0]?.status).toBe('CONFIRMED');
+
+      const dbEvent = await query<{ available_seats: number }>(
+        'SELECT available_seats FROM events WHERE id = $1',
+        [event.id],
+      );
+      expect(dbEvent.rows[0]?.available_seats).toBe(8);
+    });
+  });
 });

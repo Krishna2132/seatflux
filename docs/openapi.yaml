@@ -1,0 +1,410 @@
+openapi: 3.0.3
+info:
+  title: SeatFlux API
+  version: 1.0.0
+servers:
+  - url: http://localhost:5000/api
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Check API and PostgreSQL availability
+      security: []
+      responses:
+        '200':
+          description: PostgreSQL is connected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: PostgreSQL is unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+  /auth/register:
+    post:
+      operationId: register
+      summary: Register a regular user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Registration' }
+      responses:
+        '201':
+          description: Account registered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/login:
+    post:
+      operationId: login
+      summary: Sign in and obtain a bearer token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Login' }
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, user]
+                properties:
+                  token: { type: string }
+                  user: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /events:
+    get:
+      operationId: listEvents
+      summary: List upcoming events in chronological order
+      responses:
+        '200': { $ref: '#/components/responses/EventList' }
+        '401': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createEvent
+      summary: Create an event (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateEvent' }
+      responses:
+        '201': { $ref: '#/components/responses/Event' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /events/search:
+    get:
+      operationId: searchEvents
+      summary: Filter upcoming events
+      parameters:
+        - { in: query, name: name, description: Case-insensitive substring, schema: { type: string } }
+        - { in: query, name: venue, description: Case-insensitive substring, schema: { type: string } }
+        - { in: query, name: category, description: Case-insensitive exact match, schema: { type: string } }
+        - { in: query, name: startDate, description: Inclusive lower timestamp, schema: { type: string, format: date-time } }
+        - { in: query, name: endDate, description: Inclusive upper timestamp, schema: { type: string, format: date-time } }
+        - { in: query, name: minPrice, description: Inclusive lower price, schema: { type: string } }
+        - { in: query, name: maxPrice, description: Inclusive upper price, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/EventList' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /events/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      operationId: updateEvent
+      summary: Update event details (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateEvent' }
+      responses:
+        '200': { $ref: '#/components/responses/Event' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteEvent
+      summary: Delete an event with no booking history (admin)
+      responses:
+        '204': { description: Event deleted }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /events/{id}/book:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: bookTickets
+      summary: Book tickets for an upcoming event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tickets]
+              additionalProperties: false
+              properties:
+                tickets: { $ref: '#/components/schemas/SeatQuantity' }
+      responses:
+        '201':
+          description: Booking confirmed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [booking]
+                properties:
+                  booking: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /events/{id}/add-seats:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: addEventSeats
+      summary: Increase capacity and availability by the same amount (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seats]
+              additionalProperties: false
+              properties:
+                seats: { $ref: '#/components/schemas/SeatQuantity' }
+      responses:
+        '200': { $ref: '#/components/responses/Event' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /bookings/me:
+    get:
+      operationId: listMyBookings
+      summary: List the signed-in user's bookings, including cancellations
+      responses:
+        '200':
+          description: Booking history, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bookings]
+                properties:
+                  bookings:
+                    type: array
+                    items: { $ref: '#/components/schemas/HistoryItem' }
+        '401': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /bookings/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: cancelBooking
+      summary: Cancel a confirmed booking before the event starts (owner)
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '200':
+          description: Booking cancelled and its seats restored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [booking]
+                properties:
+                  booking: { $ref: '#/components/schemas/CancelledBooking' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Error:
+      description: Request failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Authentication rate limit exceeded
+      headers:
+        Retry-After:
+          description: Seconds before retrying
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Event:
+      description: Event details
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [event]
+            properties:
+              event: { $ref: '#/components/schemas/Event' }
+    EventList:
+      description: Matching upcoming events
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [events]
+            properties:
+              events:
+                type: array
+                items: { $ref: '#/components/schemas/Event' }
+  schemas:
+    Error:
+      type: object
+      required: [status, message]
+      properties:
+        status: { type: string, enum: [error] }
+        message: { type: string }
+    Health:
+      type: object
+      required: [status, service, database]
+      properties:
+        status: { type: string, enum: [ok, error] }
+        service: { type: string, enum: [seatflux-api] }
+        database: { type: string, enum: [connected, unavailable] }
+    User:
+      type: object
+      required: [id, name, email, role]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [USER, ADMIN] }
+    Registration:
+      type: object
+      additionalProperties: false
+      required: [name, email, password]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        email: { type: string, format: email, maxLength: 255 }
+        password: { type: string, format: password, minLength: 8, description: At most 72 UTF-8 bytes }
+    Login:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 255 }
+        password: { type: string, format: password, minLength: 1, maxLength: 256 }
+    SeatQuantity:
+      type: integer
+      minimum: 1
+      maximum: 2147483647
+    Price:
+      type: string
+      pattern: '^[0-9]{1,8}\.[0-9]{2}$'
+      example: '499.99'
+    PriceInput:
+      oneOf:
+        - { type: string, description: Decimal with at most two fractional digits }
+        - { type: number, minimum: 0, maximum: 99999999.99 }
+    CreateEvent:
+      type: object
+      additionalProperties: false
+      required: [eventCode, name, venue, category, eventDate, price, totalSeats]
+      properties:
+        eventCode: { type: string, minLength: 1, maxLength: 50 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, nullable: true, maxLength: 5000 }
+        venue: { type: string, minLength: 1, maxLength: 200 }
+        category: { type: string, minLength: 1, maxLength: 80 }
+        eventDate: { type: string, format: date-time, description: Future timestamp with explicit timezone }
+        price: { $ref: '#/components/schemas/PriceInput' }
+        totalSeats: { $ref: '#/components/schemas/SeatQuantity' }
+    UpdateEvent:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        eventCode: { type: string, minLength: 1, maxLength: 50 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, nullable: true, maxLength: 5000 }
+        venue: { type: string, minLength: 1, maxLength: 200 }
+        category: { type: string, minLength: 1, maxLength: 80 }
+        eventDate: { type: string, format: date-time, description: Future timestamp with explicit timezone }
+        price: { $ref: '#/components/schemas/PriceInput' }
+    EventSummary:
+      type: object
+      required: [id, eventCode, name, venue, category, eventDate]
+      properties:
+        id: { type: string, format: uuid }
+        eventCode: { type: string }
+        name: { type: string }
+        venue: { type: string }
+        category: { type: string }
+        eventDate: { type: string, format: date-time }
+    Event:
+      allOf:
+        - $ref: '#/components/schemas/EventSummary'
+        - type: object
+          required: [description, price, totalSeats, availableSeats, createdAt, updatedAt]
+          properties:
+            description: { type: string, nullable: true }
+            price: { $ref: '#/components/schemas/Price' }
+            totalSeats: { $ref: '#/components/schemas/SeatQuantity' }
+            availableSeats: { type: integer, minimum: 0, maximum: 2147483647 }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    Booking:
+      type: object
+      required: [id, eventId, tickets, unitPrice, totalPrice, status, bookedAt]
+      properties:
+        id: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        tickets: { $ref: '#/components/schemas/SeatQuantity' }
+        unitPrice: { $ref: '#/components/schemas/Price' }
+        totalPrice: { $ref: '#/components/schemas/Price' }
+        status: { type: string, enum: [CONFIRMED, CANCELLED] }
+        bookedAt: { type: string, format: date-time }
+    CancelledBooking:
+      allOf:
+        - $ref: '#/components/schemas/Booking'
+        - type: object
+          required: [cancelledAt]
+          properties:
+            status: { type: string, enum: [CANCELLED] }
+            cancelledAt: { type: string, format: date-time }
+    HistoryItem:
+      allOf:
+        - $ref: '#/components/schemas/Booking'
+        - type: object
+          required: [cancelledAt, event]
+          properties:
+            cancelledAt: { type: string, format: date-time, nullable: true }
+            event: { $ref: '#/components/schemas/EventSummary' }

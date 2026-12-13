@@ -35,15 +35,15 @@
 - [x] Implement PostgreSQL `user.repository.ts`, `auth.service.ts`, `auth.controller.ts`, and `auth.routes.ts` (`POST /api/auth/register`, `POST /api/auth/login`)
 - [x] Implement reusable `authenticate` and `requireRole` RBAC middleware (`express.d.ts`, `auth.middleware.ts`, `authorization.middleware.ts`)
 - [x] Implement controlled admin provisioning (`admin.service.ts`, `scripts/create-admin.ts`, `docs/authentication-design.md`)
-- [ ] Security hardening follow-ups (auth endpoint rate limiting, CORS, security headers) & optional `GET /api/auth/me`
+- [x] Auth endpoint rate limiting and frontend CORS allowlist
 
 ### Phase 4 — Event Management, Search, Bookings & Hardening
 - [x] Event management (`POST/GET/PUT/DELETE /api/events`, unique `event_code`, safe deletion policy)
 - [x] Event search & filters (`GET /api/events/search` by name, venue, category, date range, price range)
 - [x] Ticket booking & concurrency (`POST /api/events/:id/book`, atomic seat reduction, transaction rollback, race-condition tests)
-- [ ] Booking history & cancellation (`GET /api/bookings/me` implemented; `POST /api/bookings/:id/cancel` and concurrent cancellation safety pending Phase 6)
-- [ ] Admin seat management (`POST /api/events/:id/add-seats`)
-- [ ] Security hardening (rate limiting, headers, CORS, Swagger/OpenAPI docs)
+- [x] Booking history and cancellation (`GET /api/bookings/me`, `POST /api/bookings/:id/cancel`, concurrent cancellation safety)
+- [x] Admin seat management (`POST /api/events/:id/add-seats`)
+- [x] Backend security review and OpenAPI contract
 
 ### Phase 5 — Frontend SPA & Component Tests
 - [ ] Set up `frontend/` (`seatflux-web`) React, TypeScript, Vite, Tailwind CSS, React Router, Lucide icons, Vitest + RTL
@@ -260,3 +260,12 @@
   - Booking cancellation (`POST /api/bookings/:id/cancel`), admin seat addition (`POST /api/events/:id/add-seats`), pagination for `GET /api/bookings/me`, and security hardening (rate limiting, CORS allowlist, security headers) remain for upcoming phases.
 - **Next planned phase:**
   - **Phase 6:** Booking Cancellation (`POST /api/bookings/:id/cancel`), Admin Add-Seats (`POST /api/events/:id/add-seats`), and Security Hardening.
+
+### 2026-12-13 — Phase 6 completion and backend handover
+
+- **Starting state.** `main` was at `4092cf6` with an empty index and one modified file, `backend/src/services/event.service.ts`. Booking cancellation was already implemented and routed in `55eaab2`. The seat validator, repository, and their tests were committed. The inventory service was present in the working tree and verified in the 206-test baseline. It was committed as `296e507` with Gemini attribution. The earlier RED evidence was recorded in existing commit messages and was not re-created during this handover.
+- **Observed TDD.** The new HTTP seat tests failed with `404` before the route existed (`9a37ffa`) and passed after the controller and protected route (`d93a2ef`, `40c2d55`). The PostgreSQL inventory suite reproduced a cancellation timestamp from before the event lock was released (`ddff062`), then passed after the timestamp fix (`9bcd407`). Four security assertions failed before their fixes (`b51ebdc`, `565a3fd`), then passed after adding CORS and authentication throttling and requiring an expiry claim on signed access tokens.
+- **Security review.** Checked JWT signature, expiry, live roles, bcrypt password handling, ownership enforcement, bound SQL parameters, strict validation, error handling, environment configuration, transaction cleanup, and graceful shutdown. Added exact-origin CORS, per-process IP throttling, and environment-file ignore rules. Upgraded bcrypt, Zod, and Vitest to resolve npm advisories. Both full and production-only npm audits reported zero vulnerabilities.
+- **PostgreSQL.** Docker Compose PostgreSQL 16.16 was healthy. The configured `seatflux_db` and `seatflux_test` were accessible. Two migration CLI runs per database skipped the four already-applied migrations. The four SQL files also applied to a fresh schema within a transaction on `seatflux_test`, which was rolled back. Integration tests verified schema constraints, rollback, booking and inventory races, and test database isolation.
+- **Final checks.** `npm test` and `npm run test:coverage` each passed 216 tests across 31 files, with zero failures or skips. Coverage with Vitest 5 was 93.31% statements, 84.49% branches, 98.21% functions, and 93.46% lines. TypeScript type checking, ESLint, and the production build passed. The compiled server passed HTTP smoke checks for all 12 operations against disposable `seatflux_test` fixtures and completed its shutdown handler. The OpenAPI YAML parsed with all local references resolved.
+- **Integration.** The [backend API guide](api-documentation.md), [OpenAPI contract](openapi.yaml), and [inventory design](inventory-management-design.md) record the delivered behavior. Authentication throttling uses the connection IP and local process memory. A shared proxy or multiple instances need throttling at the trusted ingress. The original assessment PDF and AI conversation exports were not present in the repository reviewed for this handover.

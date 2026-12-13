@@ -2,11 +2,14 @@ import * as bookingRepository from '../repositories/booking.repository';
 import {
   BookingHistoryItem,
   BookingHistoryRecord,
+  BookingId,
   BookingRecord,
+  CancelledBooking,
   CreateBookingInput,
   PublicBooking,
 } from '../types/booking.types';
 import { EventId } from '../types/event.types';
+import { validateBookingId } from '../validators/booking.validator';
 
 function toPublicBooking(booking: BookingRecord): PublicBooking {
   return {
@@ -32,6 +35,18 @@ function toBookingHistoryItem(record: BookingHistoryRecord): BookingHistoryItem 
       category: record.event_category,
       eventDate: record.event_date.toISOString(),
     },
+  };
+}
+
+function toCancelledBooking(booking: BookingRecord): CancelledBooking {
+  if (!booking.cancelled_at) {
+    throw new Error('Cancelled booking timestamp is missing');
+  }
+
+  return {
+    ...toPublicBooking(booking),
+    status: 'CANCELLED',
+    cancelledAt: booking.cancelled_at.toISOString(),
   };
 }
 
@@ -80,5 +95,23 @@ export async function getUserBookings(userId: string): Promise<BookingHistoryIte
     return records.map(toBookingHistoryItem);
   } catch (error) {
     rethrowSafeError(error, 'Unable to retrieve booking history');
+  }
+}
+
+export async function cancelBooking(
+  userId: string,
+  bookingId: BookingId,
+): Promise<CancelledBooking> {
+  const validatedBookingId = validateBookingId(bookingId);
+
+  try {
+    const result = await bookingRepository.cancelBooking({
+      bookingId: validatedBookingId,
+      userId,
+    });
+
+    return toCancelledBooking(result.booking);
+  } catch (error) {
+    rethrowSafeError(error, 'Unable to cancel booking');
   }
 }

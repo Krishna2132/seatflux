@@ -17,7 +17,13 @@ import { AdminEventFormPage } from './pages/admin/AdminEventFormPage';
 export function AppRoutes() {
   return (
     <Routes>
-      <Route element={<PublicLayout />}>
+      <Route
+        element={
+          <PublicLayout>
+            <Outlet />
+          </PublicLayout>
+        }
+      >
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
@@ -38,7 +44,9 @@ export function AppRoutes() {
       <Route
         element={
           <AdminRoute>
-            <AdminLayout />
+            <AdminLayout>
+              <Outlet />
+            </AdminLayout>
           </AdminRoute>
         }
       >

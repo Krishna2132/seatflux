@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, MapPin, Ticket, XCircle } from 'lucide-react';
+import { Calendar, MapPin, XCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { cancelBooking, getMyBookings } from '../../api/bookings.api';
 import { ApiError } from '../../api/client';
@@ -10,7 +10,7 @@ import { isBookingCancellable } from '../../utils/event-helpers';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
-import { EmptyState, ErrorState, Skeleton } from '../../components/common/States';
+import { EmptyState, ErrorState, LoadingSkeleton } from '../../components/common/States';
 
 type BookingTab = 'all' | 'upcoming' | 'past' | 'cancelled';
 
@@ -32,7 +32,7 @@ export function MyBookingsPage() {
       setError(null);
       try {
         const res = await getMyBookings(token, signal);
-        setBookings(res.bookings);
+        setBookings(res);
       } catch (err) {
         if (signal?.aborted) return;
         setError(err instanceof ApiError ? err.message : 'Unable to load bookings.');
@@ -56,10 +56,10 @@ export function MyBookingsPage() {
     return bookings.filter((b) => {
       if (tab === 'cancelled') return b.status === 'CANCELLED';
       if (tab === 'upcoming') {
-        return b.status === 'CONFIRMED' && new Date(b.eventDate).getTime() > now;
+        return b.status === 'CONFIRMED' && new Date(b.event.eventDate).getTime() > now;
       }
       if (tab === 'past') {
-        return b.status === 'CONFIRMED' && new Date(b.eventDate).getTime() <= now;
+        return b.status === 'CONFIRMED' && new Date(b.event.eventDate).getTime() <= now;
       }
       return true;
     });
@@ -117,15 +117,11 @@ export function MyBookingsPage() {
 
       <div className="mt-8 space-y-4">
         {loading ? (
-          <>
-            <Skeleton className="h-36 w-full rounded-2xl" />
-            <Skeleton className="h-36 w-full rounded-2xl" />
-          </>
+          <LoadingSkeleton count={2} />
         ) : error ? (
           <ErrorState message={error} onRetry={() => void loadBookings()} />
         ) : filteredBookings.length === 0 ? (
           <EmptyState
-            icon={<Ticket className="h-6 w-6" />}
             title="No bookings found"
             description={
               tab === 'all'
@@ -152,24 +148,24 @@ export function MyBookingsPage() {
                       <Badge variant={booking.status === 'CONFIRMED' ? 'success' : 'error'}>
                         {booking.status}
                       </Badge>
-                      <Badge variant="neutral">{booking.eventCategory}</Badge>
+                      <Badge variant="neutral">{booking.event.category}</Badge>
                       <span className="font-mono text-xs text-sf-muted">
                         #{booking.id.slice(0, 8)}
                       </span>
                     </div>
 
                     <h2 className="font-display text-xl font-bold text-sf-text">
-                      {booking.eventName}
+                      {booking.event.name}
                     </h2>
 
                     <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-sf-muted">
                       <span className="inline-flex items-center gap-1.5">
                         <Calendar className="h-3.5 w-3.5 text-sf-accent" />
-                        {formatEventDate(booking.eventDate)}
+                        {formatEventDate(booking.event.eventDate)}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <MapPin className="h-3.5 w-3.5 text-sf-accent" />
-                        {booking.eventVenue}
+                        {booking.event.venue}
                       </span>
                     </div>
 
@@ -213,7 +209,7 @@ export function MyBookingsPage() {
 
       {/* Cancellation Confirmation Modal */}
       <Modal
-        open={Boolean(cancelTarget)}
+        isOpen={Boolean(cancelTarget)}
         onClose={() => {
           if (!cancelLoading) setCancelTarget(null);
         }}
@@ -223,7 +219,7 @@ export function MyBookingsPage() {
           <div className="space-y-4">
             <p className="text-sm text-sf-muted">
               Are you sure you want to cancel your booking for{' '}
-              <span className="font-semibold text-sf-text">{cancelTarget.eventName}</span>? This
+              <span className="font-semibold text-sf-text">{cancelTarget.event.name}</span>? This
               will release {cancelTarget.tickets}{' '}
               {cancelTarget.tickets === 1 ? 'seat' : 'seats'} back to the event inventory.
             </p>
@@ -247,7 +243,7 @@ export function MyBookingsPage() {
               </Button>
               <Button
                 variant="danger"
-                loading={cancelLoading}
+                isLoading={cancelLoading}
                 onClick={() => void handleConfirmCancel()}
               >
                 Confirm Cancellation

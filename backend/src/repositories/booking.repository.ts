@@ -253,8 +253,8 @@ export async function cancelBooking(
     const cancelResult = await client.query<BookingRecord>(
       `UPDATE bookings
        SET status = 'CANCELLED',
-           cancelled_at = NOW(),
-           updated_at = NOW()
+           cancelled_at = statement_timestamp(),
+           updated_at = statement_timestamp()
        WHERE id = $1
          AND user_id = $2
          AND status = 'CONFIRMED'
@@ -273,7 +273,7 @@ export async function cancelBooking(
     const restoreResult = await client.query<{ available_seats: number }>(
       `UPDATE events
        SET available_seats = available_seats + $1,
-           updated_at = NOW()
+           updated_at = statement_timestamp()
        WHERE id = $2
          AND event_date > clock_timestamp()
          AND available_seats + $1 <= total_seats

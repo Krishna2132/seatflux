@@ -26,3 +26,5 @@ blob-report/
 Thumbs.db
 *.swp
 *.swo
+# TypeScript build cache
+*.tsbuildinfo

@@ -20,3 +20,10 @@ Run `npm test` or `npm run test:coverage` from `backend/` with the isolated `sea
 ## My AI Usage
 
 I used Gemini in Google Antigravity during the initial backend development through the Phase 6 service checkpoint. I then used OpenAI Codex to review the handover, complete the admin inventory endpoint, verify concurrency, harden the backend, and prepare the API contract. The local commits record contributions with `Co-authored-by` trailers. The original AI conversations are separate submission materials.
+
+
+## Deployment & CI/CD
+
+- **CI:** `.github/workflows/ci.yml` runs backend (`typecheck`, `lint`, `test:coverage`, `build`) and frontend (`typecheck`, `lint`, `test`, `build`) on pushes/PRs to `main`.
+- **Cloud Stack:** Neon PostgreSQL + Render (`render.yaml`) + Vercel (`frontend/vercel.json`).
+- See [docs/deployment.md](docs/deployment.md) for full setup and environment variable instructions.

@@ -20,10 +20,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { listUpcomingEvents } from '../../api/events.api';
-import type { EventItem } from '../../types/event.types';
+import type { PublicEvent } from '../../types/event.types';
 import { EventCard } from '../../components/events/EventCard';
 import { Button } from '../../components/common/Button';
-import { EventCardSkeleton } from '../../components/common/States';
+import { LoadingSkeleton } from '../../components/common/States';
 
 const CATEGORIES = [
   { name: 'Music and Concerts', icon: Music, query: 'Music' },
@@ -64,7 +64,7 @@ export function LandingPage() {
   const { isAuthenticated, token } = useAuth();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
-  const [events, setEvents] = useState<EventItem[]>([]);
+  const [events, setEvents] = useState<PublicEvent[]>([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -77,7 +77,7 @@ export function LandingPage() {
     setLoading(true);
     listUpcomingEvents(token, controller.signal)
       .then((res) => {
-        setEvents(res.events.slice(0, 3));
+        setEvents(res.slice(0, 3));
       })
       .catch(() => {
         // Non-blocking on landing page
@@ -195,11 +195,7 @@ export function LandingPage() {
             </div>
           </div>
         ) : loading ? (
-          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            <EventCardSkeleton />
-            <EventCardSkeleton />
-            <EventCardSkeleton />
-          </div>
+          <LoadingSkeleton count={3} />
         ) : events.length > 0 ? (
           <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {events.map((ev) => (

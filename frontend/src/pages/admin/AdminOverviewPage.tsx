@@ -4,13 +4,13 @@ import { AlertCircle, Calendar, PlusCircle, Ticket, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { listUpcomingEvents } from '../../api/events.api';
 import { ApiError } from '../../api/client';
-import type { EventItem } from '../../types/event.types';
+import type { PublicEvent } from '../../types/event.types';
 import { Button } from '../../components/common/Button';
-import { ErrorState, Skeleton } from '../../components/common/States';
+import { ErrorState, LoadingSkeleton } from '../../components/common/States';
 
 export function AdminOverviewPage() {
   const { token } = useAuth();
-  const [events, setEvents] = useState<EventItem[]>([]);
+  const [events, setEvents] = useState<PublicEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -21,7 +21,7 @@ export function AdminOverviewPage() {
       setError(null);
       try {
         const res = await listUpcomingEvents(token, signal);
-        setEvents(res.events);
+        setEvents(res);
       } catch (err) {
         if (signal?.aborted) return;
         setError(err instanceof ApiError ? err.message : 'Unable to load admin overview.');
@@ -77,13 +77,7 @@ export function AdminOverviewPage() {
       </div>
 
       {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <Skeleton className="h-28" />
-          <Skeleton className="h-28" />
-          <Skeleton className="h-28" />
-          <Skeleton className="h-28" />
-          <Skeleton className="h-28" />
-        </div>
+        <LoadingSkeleton count={3} />
       ) : error ? (
         <ErrorState message={error} onRetry={() => void loadEvents()} />
       ) : (
